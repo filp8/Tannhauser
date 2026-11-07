@@ -162,20 +162,32 @@ class Octopus:
         valori = dict(c.partition("=")[::2] for c in riga.split()[1:])
         return int(valori["max_trigger"]), int(valori["utile"])
 
-    def verifica_zero(self, oltre=300, timeout=60.0):
+    def verifica_zero(self, avvicinamento=150, oltre=100, pausa=0.01, timeout=60.0):
         """Controllo dei passi persi: da pos 0 va verso MIN finche' scatta.
 
         Con PASSI_MARGINE = 200 nel firmware, il MIN deve scattare intorno a
-        pos=-200. Restituisce la posizione in cui e' scattato. Dopo questa
-        prova serve un nuovo home().
+        pos=-200. Arriva veloce fino a -avvicinamento, poi prosegue un passo
+        alla volta (circa 100 passi/s, come l'homing lento), cosi' la misura
+        non dipende dalla velocita'. Restituisce la prima posizione in cui il
+        MIN risulta premuto. Dopo questa prova serve un nuovo home().
         """
         self.goto(0, timeout=timeout)
         try:
-            self.move(-(200 + oltre), timeout=timeout)
+            pos = self.move(-avvicinamento, timeout=timeout)
         except OctopusError as e:
             if "FC_MIN" in str(e):
-                return _leggi_pos(str(e))
+                return _leggi_pos(str(e))   # scattato prima del previsto
             raise
+        for _ in range(200 - avvicinamento + oltre):
+            if self.status()["fcmin"] == 1:
+                return pos
+            try:
+                pos = self.move(-1, timeout=timeout)
+            except OctopusError as e:
+                if "FC_MIN" in str(e):
+                    return _leggi_pos(str(e)) or pos
+                raise
+            time.sleep(pausa)
         raise OctopusError("il finecorsa MIN non e' scattato")
 
 
