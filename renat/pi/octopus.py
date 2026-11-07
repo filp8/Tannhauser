@@ -129,6 +129,19 @@ class Octopus:
         riga = self.comando("STOP", lambda r: r.startswith("OK STOP"))
         return _leggi_pos(riga)
 
+    # -- LED (funzionano anche durante i movimenti) ----------------------------
+    def led(self, n, valore):
+        """LED n (1 = FAN0, 2 = FAN1) a luminosita' 0..1000, subito."""
+        self.comando(f"LED {int(n)} {int(valore)}", lambda r: r.startswith("OK LED"))
+
+    def fade(self, n, valore, ms):
+        """Dissolvenza del LED n fino a valore (0..1000) in ms millisecondi.
+
+        Ritorna subito: la dissolvenza la esegue la Octopus.
+        """
+        self.comando(f"FADE {int(n)} {int(valore)} {int(ms)}",
+                     lambda r: r.startswith("OK FADE"))
+
     # -- movimenti ------------------------------------------------------------
     def _movimento(self, testo, fine, timeout, attendi):
         self.comando(testo, lambda r: r.startswith("ACK"))
