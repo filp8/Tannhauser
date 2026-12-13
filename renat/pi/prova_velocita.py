@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Prova di velocita' di una colonna (firmware octopus_colonna 1.4 o successivo).
+"""Prova di velocita' di una colonna (firmware octopus_colonne 2.x).
 
 Uso:
-    python3 prova_velocita.py                          # 1600 ... 8000 passi/s
+    python3 prova_velocita.py                          # colonna 1, 1600 ... 8000 passi/s
+    python3 prova_velocita.py --colonna 2              # un'altra colonna
     python3 prova_velocita.py --velocita 3200,4800     # solo queste velocita'
-    python3 prova_velocita.py --vite 2                 # passo vite in mm: mostra anche mm e mm/s
+    python3 prova_velocita.py --vite 4                 # passo vite in mm: mostra anche mm e mm/s
 
 Per ogni velocita' la colonna fa la corsa intera avanti e indietro
 (cronometrata), poi si controlla dove scatta il finecorsa MIN: se lo scarto
@@ -37,6 +38,7 @@ def descrivi(v, vite, allinea=True):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--colonna", type=int, default=1, choices=range(1, 7))
     parser.add_argument("--velocita", default="1600,3200,4800,6400,8000",
                         help="passi/s separati da virgole (max 10000)")
     parser.add_argument("--rampa", type=float, default=0.5,
@@ -48,20 +50,18 @@ def main():
     parser.add_argument("--log", action="store_true")
     args = parser.parse_args()
     velocita = [int(v) for v in args.velocita.split(",")]
+    c = args.colonna
 
     with Octopus(log=args.log) as oct:
         print(oct.info())
-        try:
-            vel0, acc0 = oct.velocita()
-        except OctopusError:
-            raise SystemExit("Serve il firmware octopus_colonna 1.4 (comandi VEL e ACC).")
+        vel0, acc0 = oct.velocita()[c]
 
         superate = []
         try:
-            print("Homing e misura della corsa...")
-            oct.home()
-            _, utile = oct.misura()
-            oct.home()
+            print(f"Colonna {c}: homing e misura della corsa...")
+            oct.home(c)
+            _, utile = oct.misura(c)
+            oct.home(c)
             giri = utile / PASSI_GIRO
             testo = f"  corsa utile {utile} passi = {giri:.1f} giri di vite"
             if args.vite:
@@ -69,22 +69,22 @@ def main():
             print(testo + "\n")
 
             for v in velocita:
-                oct.velocita(v, max(10, round(v / args.rampa)))
+                oct.velocita(v, max(10, round(v / args.rampa)), colonne=c)
                 print(descrivi(v, args.vite), end="", flush=True)
                 try:
                     tempi = []
                     for _ in range(args.ripeti):
                         t0 = time.monotonic()
-                        oct.goto(utile)
+                        oct.goto(c, utile)
                         tempi.append(time.monotonic() - t0)
-                        oct.goto(0)
-                    scarto = oct.verifica_zero() + 200
+                        oct.goto(c, 0)
+                    scarto = oct.verifica_zero(c) + 200
                 except OctopusError as e:
                     print(f"\n  -> ERRORE: {e}")
                     print("     Probabili passi persi: questa velocita' e' troppo alta.")
-                    oct.home()
+                    oct.home(c)
                     break
-                oct.home()
+                oct.home(c)
                 t = sum(tempi) / len(tempi)
                 print(f"   corsa intera {t:5.1f} s   scarto MIN {scarto:+d}")
                 if abs(scarto) > SOGLIA_PERSI:
@@ -103,11 +103,11 @@ def main():
 
         except KeyboardInterrupt:
             print("\nInterrotto: fermo il motore.")
-            oct.stop()
+            oct.stop(c)
         finally:
             try:
-                oct.velocita(vel0, acc0)
-                oct.abilita(False)
+                oct.velocita(vel0, acc0, colonne=c)
+                oct.abilita(False, c)
             except OctopusError:
                 pass
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova dei LED eagle eye della scenografia sulla Octopus (firmware octopus_colonna 1.5+).
+"""Prova dei LED eagle eye della scenografia sulla Octopus (firmware octopus_colonne 2.x).
 
 LED 1..4 = uscite FAN0..FAN3, jumper di tensione su 12V.
 
@@ -39,29 +39,29 @@ def main():
                 while time.monotonic() < fine:
                     resto = int((fine - time.monotonic()) / 60)
                     print(f"  ancora {resto} min", end="\r", flush=True)
-                    time.sleep(30)
+                    oct.attendi(30)
                 print()
             else:
                 print("Gradini: 50, 250, 500, 750, 1000 (3 s ciascuno)")
                 for v in (50, 250, 500, 750, 1000):
                     print(f"  LED {n} = {v}")
                     oct.led(n, v)
-                    time.sleep(3)
+                    oct.attendi(3)
                 oct.led(n, 0)
-                time.sleep(1)
+                oct.attendi(1)
 
                 print("Dissolvenza 0 -> 1000 in 4 s, poi 1000 -> 0 in 4 s")
                 oct.fade(n, 1000, 4000)
-                time.sleep(4.5)
+                oct.attendi(4.5)
                 oct.fade(n, 0, 4000)
-                time.sleep(4.5)
+                oct.attendi(4.5)
 
                 print("Respiro lento: 3 volte 0 -> 600 -> 0 (2 s + 2 s)")
                 for _ in range(3):
                     oct.fade(n, 600, 2000)
-                    time.sleep(2)
+                    oct.attendi(2)
                     oct.fade(n, 0, 2000)
-                    time.sleep(2)
+                    oct.attendi(2)
 
             oct.led(n, 0)
             print("Fatto, LED spento.")

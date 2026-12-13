@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova dei 12 finecorsa (firmware octopus_colonna 1.6 o successivo).
+"""Prova dei 12 finecorsa (firmware octopus_colonna 1.6 o octopus_colonne 2.x).
 
 Uso:
     python3 prova_finecorsa.py                 # prova guidata: premi i finecorsa uno alla volta

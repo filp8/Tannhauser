@@ -1,21 +1,31 @@
-"""Comunicazione con la BTT Octopus (firmware octopus_colonna) via USB seriale.
+"""Comunicazione con la BTT Octopus (firmware octopus_colonne 2.x) via USB seriale.
 
 Esempio:
     from octopus import Octopus
 
     with Octopus() as oct:
         print(oct.info())
-        oct.home()
-        max_trigger, utile = oct.misura()
-        oct.home()
-        oct.goto(utile // 2)
-        print(oct.status())
+        oct.home()                          # tutte le colonne insieme
+        max_trigger, utile = oct.misura(1)  # corsa della colonna 1
+        oct.home(1)
+        oct.goto(1, utile // 2, durata=8)   # a meta' corsa in 8 secondi
+        print(oct.status()["pos"])          # posizioni delle 6 colonne
+
+Colonne: numeri da 1 a 6. Dove un metodo accetta "colonne" si puo' passare
+un numero, una lista (es. [1, 3]) oppure None per tutte.
 
 Protocollo del firmware: righe di testo terminate da '\\n'.
-  - comandi immediati (PING, INFO, STATUS, EN, STOP, VEL, ACC, LED, FADE,
-    PULS, INVERTI) -> una risposta
-  - comandi di movimento (MOVE, GOTO, HOME, MISURA) -> "ACK ..." subito,
-    poi "OK ..." / "CORSA ..." alla fine, oppure "ERR ...".
+  - a ogni comando corrisponde una riga di risposta: "OK ...", "ACK ..."
+    (movimento partito), "ERR ..." (comando rifiutato) o il dato chiesto
+  - quando un movimento finisce arriva un evento "EV ...":
+    EV FINE / EV HOME / EV CORSA (riuscito), EV STOP / EV ERR (interrotto)
+Gli eventi sono raccolti da questa classe e restituiti da attendi_fine()
+ed eventi().
+
+Watchdog del collegamento: il firmware ferma le colonne e spegne la luce del
+pulsante se non riceve niente per 5 s. Mentre aspetta (attendi_fine(),
+attendi()) questa classe manda da sola un PING ogni secondo. Nei propri
+script, invece di time.sleep() usare oct.attendi(secondi).
 """
 
 import glob
@@ -24,10 +34,28 @@ import time
 import serial
 
 PREFISSO_PORTA = "/dev/serial/by-id/usb-STMicroelectronics*"
+FIRMWARE = "octopus_colonne 2."
+
+# Chiavi di STATUS con un valore per colonna
+CHIAVI_COLONNA = ("stato", "pos", "homed", "corsa", "fcmin", "fcmax", "en",
+                  "dirinv", "vel", "acc")
 
 
 class OctopusError(Exception):
     """Errore riportato dal firmware (riga "ERR ...") o di comunicazione."""
+
+
+class ErroreColonna(OctopusError):
+    """Un movimento si e' interrotto (evento EV ERR o EV STOP).
+
+    Attributi: colonna (1..6) ed evento (dizionario, vedi Octopus.eventi()).
+    """
+
+    def __init__(self, evento):
+        self.colonna = evento["c"]
+        self.evento = evento
+        testo = evento.get("testo") or evento["tipo"]
+        super().__init__(f"colonna {self.colonna}: {testo} (pos={evento.get('pos')})")
 
 
 def trova_porta():
@@ -38,15 +66,51 @@ def trova_porta():
     return porte[0]
 
 
+def leggi_evento(riga):
+    """'EV ERR c=3 pos=12 FC_MAX raggiunto' -> {'tipo': 'ERR', 'c': 3, 'pos': 12,
+    'testo': 'FC_MAX raggiunto'}"""
+    parti = riga.split()
+    evento = {"tipo": parti[1], "riga": riga}
+    resto = []
+    for i, p in enumerate(parti[2:], start=2):
+        chiave, uguale, valore = p.partition("=")
+        if not uguale:
+            resto = parti[i:]
+            break
+        try:
+            evento[chiave] = int(valore)
+        except ValueError:
+            evento[chiave] = valore
+    evento["testo"] = " ".join(resto)
+    return evento
+
+
 class Octopus:
-    def __init__(self, porta=None, timeout_risposta=2.0, log=False):
+    def __init__(self, porta=None, timeout_risposta=2.0, log=False,
+                 controlla_versione=True, battito=1.0):
+        """battito: secondi tra un PING e l'altro mentre si aspetta (None = mai)."""
         self.porta = porta or trova_porta()
         self.timeout_risposta = timeout_risposta
         self.log = log
-        self._pendenti = []          # righe arrivate mentre se ne aspettava un'altra
-        self._ser = serial.Serial(self.porta, 115200, timeout=0.1)
+        self.battito = battito
+        self.n_colonne = 6
+        self._eventi = []            # eventi arrivati e non ancora consegnati
+        self._pong_attesi = 0        # PING mandati dal battito
+        self._ultimo_invio = 0.0
+        self._ser = serial.Serial(self.porta, 115200, timeout=0.05)
         time.sleep(0.3)
         self._ser.reset_input_buffer()
+        self._sincronizza()
+        if controlla_versione:
+            versione = self.info()
+            if not versione.startswith(FIRMWARE):
+                self.close()
+                raise OctopusError(
+                    f"Serve il firmware octopus_colonne 2.x, sulla scheda c'e': {versione!r}. "
+                    "Per octopus_colonna 1.x usa la versione precedente di octopus.py (git).")
+            for parte in versione.split():
+                if parte.startswith("colonne="):
+                    self.n_colonne = int(parte[8:])
 
     # -- gestione connessione ------------------------------------------------
     def close(self):
@@ -65,44 +129,152 @@ class Octopus:
             print(">>", testo)
         self._ser.write((testo + "\n").encode())
         self._ser.flush()
+        self._ultimo_invio = time.monotonic()
+
+    def _sincronizza(self, timeout=2.0):
+        """Butta via le righe vecchie rimaste nel canale: PING e attesa del PONG."""
+        self._invia("PING")
+        scadenza = time.monotonic() + timeout
+        while time.monotonic() < scadenza:
+            riga = self._ser.readline().decode(errors="replace").strip()
+            if riga == "PONG":
+                return
+        raise OctopusError(f"nessuna risposta entro {timeout:.0f} s")
+
+    def _battito(self):
+        if self.battito and time.monotonic() - self._ultimo_invio > self.battito:
+            self._invia("PING")
+            self._pong_attesi += 1
 
     def _leggi_riga(self, scadenza):
-        while time.monotonic() < scadenza:
+        """Prossima riga che non sia un evento o il PONG di un battito (None a scadenza).
+
+        Gli eventi vanno in self._eventi. Intanto manda i PING del battito.
+        """
+        while True:
+            self._battito()
+            if self._ser.in_waiting == 0:
+                resta = scadenza - time.monotonic()
+                if resta <= 0:
+                    return None
+                if resta < self._ser.timeout:    # non bloccare oltre la scadenza
+                    time.sleep(min(resta, 0.005))
+                    continue
             riga = self._ser.readline().decode(errors="replace").strip()
             if riga:
                 if self.log:
                     print("<<", riga)
-                return riga
-        return None
+                if riga.startswith("EV "):
+                    self._eventi.append(leggi_evento(riga))
+                elif riga == "PONG" and self._pong_attesi > 0:
+                    self._pong_attesi -= 1
+                elif not riga.startswith("#SIM"):
+                    return riga
+            if time.monotonic() >= scadenza:
+                return None
 
-    def _attendi(self, accetta, timeout):
-        """Restituisce la prima riga per cui accetta(riga) e' vera.
+    def comando(self, testo, accetta, timeout=None):
+        """Manda una riga e restituisce la risposta per cui accetta(riga) e' vera.
 
-        Le righe "ERR ..." fanno sollevare OctopusError; le altre righe non
-        attese vengono messe da parte in self._pendenti.
+        Una risposta "ERR ..." solleva OctopusError.
         """
-        for i, riga in enumerate(self._pendenti):
-            if riga.startswith("ERR "):
-                del self._pendenti[i]
-                raise OctopusError(riga[4:])
-            if accetta(riga):
-                del self._pendenti[i]
-                return riga
-
+        timeout = timeout or self.timeout_risposta
+        self._invia(testo)
         scadenza = time.monotonic() + timeout
         while True:
             riga = self._leggi_riga(scadenza)
             if riga is None:
-                raise OctopusError(f"nessuna risposta entro {timeout:.0f} s")
+                raise OctopusError(f"nessuna risposta a {testo!r} entro {timeout:.0f} s")
             if riga.startswith("ERR "):
                 raise OctopusError(riga[4:])
             if accetta(riga):
                 return riga
-            self._pendenti.append(riga)
+            if self.log:
+                print("   (riga ignorata)", riga)
 
-    def comando(self, testo, accetta, timeout=None):
-        self._invia(testo)
-        return self._attendi(accetta, timeout or self.timeout_risposta)
+    def _colonne(self, colonne):
+        """None -> [1..6], 3 -> [3], [1, 3] -> [1, 3]"""
+        if colonne is None:
+            return list(range(1, self.n_colonne + 1))
+        if isinstance(colonne, int):
+            return [colonne]
+        return sorted(set(colonne))
+
+    def _spec(self, colonne):
+        """None -> '*', 3 -> '3', [1, 3] -> '1,3' (come le vuole il firmware)"""
+        if colonne is None:
+            return "*"
+        return ",".join(str(c) for c in self._colonne(colonne))
+
+    def _per_colonna(self, riga):
+        """'OK VEL 800,800,...' -> {1: 800, 2: 800, ...}"""
+        valori = riga.split()[2].split(",")
+        return {i + 1: int(v) for i, v in enumerate(valori)}
+
+    # -- attese ed eventi -----------------------------------------------------
+    def attendi(self, secondi=0.0):
+        """Come time.sleep(), ma tiene vivo il collegamento e raccoglie gli eventi.
+
+        Con 0 legge solo quello che e' gia' arrivato.
+        """
+        scadenza = time.monotonic() + secondi
+        while True:
+            riga = self._leggi_riga(scadenza)
+            if riga is not None and self.log:
+                print("   (riga ignorata)", riga)
+            if riga is None and time.monotonic() >= scadenza:
+                return
+
+    def eventi(self):
+        """Eventi arrivati e non ancora consegnati da attendi_fine(); li toglie dalla lista.
+
+        Ogni evento e' un dizionario: {'tipo': 'FINE'|'HOME'|'CORSA'|'STOP'|'ERR',
+        'c': colonna, 'pos': ..., 'testo': ..., 'riga': riga originale}
+        (CORSA ha anche 'max_trigger' e 'utile').
+        """
+        self.attendi(0)
+        arrivati, self._eventi = self._eventi, []
+        return arrivati
+
+    def attendi_fine(self, colonne=None, timeout=120.0):
+        """Aspetta che le colonne finiscano il movimento in corso.
+
+        Restituisce {colonna: evento}. Se una colonna si interrompe (EV ERR o
+        EV STOP) solleva ErroreColonna subito, senza aspettare le altre.
+        Allo scadere del timeout ferma quelle colonne e solleva OctopusError.
+        """
+        attese = set(self._colonne(colonne))
+        finite = {}
+        scadenza = time.monotonic() + timeout
+        while True:
+            for evento in list(self._eventi):
+                c = evento.get("c")
+                if c not in attese or c in finite:
+                    continue
+                self._eventi.remove(evento)
+                if evento["tipo"] in ("ERR", "STOP"):
+                    raise ErroreColonna(evento)
+                finite[c] = evento
+            if len(finite) == len(attese):
+                return finite
+            if time.monotonic() >= scadenza:
+                mancanti = sorted(attese - set(finite))
+                self.stop(mancanti)
+                raise OctopusError(f"colonne {mancanti}: movimento non finito entro "
+                                   f"{timeout:.0f} s, fermate")
+            riga = self._leggi_riga(min(scadenza, time.monotonic() + 0.1))
+            if riga is not None and self.log:
+                print("   (riga ignorata)", riga)
+
+    def _movimento(self, testo, colonne, attendi, timeout):
+        self.comando(testo, lambda r: r.startswith("ACK"))
+        # Tutto quello che e' arrivato prima dell'ACK riguarda movimenti
+        # precedenti di queste colonne: non va confuso con la fine di questo.
+        lista = self._colonne(colonne)
+        self._eventi = [e for e in self._eventi if e.get("c") not in lista]
+        if not attendi:
+            return None
+        return self.attendi_fine(lista, timeout)
 
     # -- comandi immediati ----------------------------------------------------
     def ping(self):
@@ -112,21 +284,30 @@ class Octopus:
         return self.comando("INFO", lambda r: r.startswith("octopus_"))
 
     def status(self):
-        """Restituisce lo stato come dizionario, es. {'stato': 'FERMO', 'pos': 0, ...}."""
+        """Stato di tutto in un dizionario.
+
+        Chiavi per colonna (liste di 6 valori, indice 0 = colonna 1): stato, pos,
+        homed, corsa, fcmin, fcmax, en, dirinv, vel, acc.
+        Altre: led (lista dei 4 LED), puls, respiro, wd, uptime (s), reset.
+        """
         riga = self.comando("STATUS", lambda r: r.startswith("STATUS "))
         stato = {}
         for coppia in riga.split()[1:]:
             chiave, _, valore = coppia.partition("=")
-            try:
-                stato[chiave] = int(valore)
-            except ValueError:
-                stato[chiave] = valore
+            if chiave in CHIAVI_COLONNA or chiave == "led":
+                valori = valore.split(",")
+                stato[chiave] = valori if chiave == "stato" else [int(v) for v in valori]
+            else:
+                try:
+                    stato[chiave] = int(valore)
+                except ValueError:
+                    stato[chiave] = valore
         return stato
 
     def finecorsa(self):
         """Stato dei 12 finecorsa: {'1min': 0, '1max': 0, ..., '6max': 0}.
 
-        1 = premuto o filo staccato (cablaggio NC). Serve il firmware 1.6 o successivo.
+        1 = premuto o filo staccato (cablaggio NC).
         """
         riga = self.comando("FC", lambda r: r.startswith("FC "))
         stato = {}
@@ -135,27 +316,67 @@ class Octopus:
             stato[chiave] = int(valore)
         return stato
 
-    def abilita(self, on=True):
-        self.comando(f"EN {1 if on else 0}", lambda r: r.startswith("OK EN"))
+    def abilita(self, on=True, colonne=None):
+        """Abilita (on=True) o disabilita i driver. Restituisce {colonna: 0|1}."""
+        riga = self.comando(f"EN {self._spec(colonne)} {1 if on else 0}",
+                            lambda r: r.startswith("OK EN"))
+        return self._per_colonna(riga)
 
-    def stop(self):
-        riga = self.comando("STOP", lambda r: r.startswith("OK STOP"))
-        return _leggi_pos(riga)
+    def stop(self, colonne=None):
+        """Ferma subito le colonne (None = tutte)."""
+        self.comando(f"STOP {self._spec(colonne)}", lambda r: r.startswith("OK STOP"))
 
-    def velocita(self, vel=None, acc=None):
+    def velocita(self, vel=None, acc=None, colonne=None):
         """Imposta velocita' (passi/s) e/o accelerazione (passi/s^2) di MOVE e GOTO.
 
-        Serve il firmware 1.4 o successivo. Senza argomenti legge i valori
-        attuali. Restituisce (vel, acc). Al riavvio della Octopus tornano
-        800 e 400.
+        Senza vel e acc legge soltanto. Restituisce {colonna: (vel, acc)}.
+        Valgono dal prossimo movimento; al riavvio della Octopus tornano 800 e 4000.
+        L'accelerazione vale anche per goto() con la durata.
         """
+        spec = self._spec(colonne)
         if vel is not None:
-            self.comando(f"VEL {int(vel)}", lambda r: r.startswith("OK VEL"))
+            self.comando(f"VEL {spec} {int(vel)}", lambda r: r.startswith("OK VEL"))
         if acc is not None:
-            self.comando(f"ACC {int(acc)}", lambda r: r.startswith("OK ACC"))
-        v = self.comando("VEL", lambda r: r.startswith("OK VEL"))
-        a = self.comando("ACC", lambda r: r.startswith("OK ACC"))
-        return int(v.split()[2]), int(a.split()[2])
+            self.comando(f"ACC {spec} {int(acc)}", lambda r: r.startswith("OK ACC"))
+        v = self._per_colonna(self.comando("VEL", lambda r: r.startswith("OK VEL")))
+        a = self._per_colonna(self.comando("ACC", lambda r: r.startswith("OK ACC")))
+        return {c: (v[c], a[c]) for c in v}
+
+    def corsa(self, colonna=None, passi=None):
+        """Imposta la corsa utile di una colonna (dal config.yaml), o la legge.
+
+        Con la corsa nota il firmware rifiuta i GOTO oltre. -1 = non nota.
+        Restituisce {colonna: corsa}.
+        """
+        if colonna is not None and passi is not None:
+            riga = self.comando(f"CORSA {int(colonna)} {int(passi)}",
+                                lambda r: r.startswith("OK CORSA"))
+        else:
+            riga = self.comando("CORSA", lambda r: r.startswith("OK CORSA"))
+        return self._per_colonna(riga)
+
+    def inverti(self, colonne, valore=None):
+        """Verso del motore: valore None lo inverte, 0/1 lo imposta. {colonna: dirinv}.
+
+        Se il verso cambia, la colonna va rifatta con home() e la corsa torna -1.
+        """
+        testo = f"INVERTI {self._spec(colonne)}" + ("" if valore is None else f" {int(valore)}")
+        return self._per_colonna(self.comando(testo, lambda r: r.startswith("OK INVERTI")))
+
+    def diagnostica(self):
+        """Giri del loop al secondo, giro piu' lungo (us), byte di uscita persi.
+
+        I valori sono misurati dall'ultima chiamata (poi il firmware li azzera).
+        Con sei colonne in moto loop_max_us deve restare ben sotto il tempo tra
+        due passi (250 us a 4000 passi/s).
+        """
+        riga = self.comando("DIAG", lambda r: r.startswith("OK DIAG"))
+        return {k: int(v) for k, v in (p.split("=") for p in riga.split()[2:])}
+
+    def watchdog(self, ms=None):
+        """Watchdog del collegamento in ms (0 = spento). Senza argomento lo legge."""
+        testo = "WD" if ms is None else f"WD {int(ms)}"
+        return int(self.comando(testo, lambda r: r.startswith("OK WD")).split()[2])
 
     # -- LED e luce del pulsante (funzionano anche durante i movimenti) --------
     def led(self, n, valore):
@@ -174,7 +395,6 @@ class Octopus:
         """Luce del pulsante (FAN4) a luminosita' 0..1000.
 
         Con ms > 0 ci arriva con una dissolvenza. Ferma il respiro.
-        Serve il firmware 1.5 o successivo.
         """
         testo = f"PULS {int(valore)}" + (f" {int(ms)}" if ms else "")
         self.comando(testo, lambda r: r.startswith("OK PULS"))
@@ -182,74 +402,75 @@ class Octopus:
     def pulsante_respiro(self, periodo_ms=3000):
         """La luce del pulsante "respira" (1000 -> 100 -> 1000) con questo periodo.
 
-        Il respiro lo esegue la Octopus finche' non arriva un altro comando PULS.
+        Il respiro lo esegue la Octopus finche' non arriva un altro comando PULS
+        (o finche' il Pi non tace per piu' del watchdog del collegamento).
         """
         self.comando(f"PULS RESPIRO {int(periodo_ms)}", lambda r: r.startswith("OK PULS"))
 
     # -- movimenti ------------------------------------------------------------
-    def _movimento(self, testo, fine, timeout, attendi):
-        self.comando(testo, lambda r: r.startswith("ACK"))
-        if not attendi:
-            return None
-        return self.attendi_fine(fine, timeout)
+    def move(self, colonna, passi, attendi=True, timeout=120.0):
+        """Movimento relativo (+ verso MAX). Restituisce la posizione finale."""
+        fine = self._movimento(f"MOVE {int(colonna)} {int(passi)}", colonna, attendi, timeout)
+        return fine[colonna]["pos"] if fine else None
 
-    def attendi_fine(self, fine=("OK",), timeout=120.0):
-        """Aspetta la fine di un movimento avviato con attendi=False."""
-        try:
-            return self._attendi(lambda r: r.startswith(fine), timeout)
-        except OctopusError as e:
-            if "nessuna risposta" in str(e):
-                self.stop()   # timeout: meglio fermare il motore
-            raise
+    def prova(self, colonna, passi, attendi=True, timeout=30.0):
+        """Collaudo dello slot: movimento SENZA finecorsa (max 3200 passi, 1600 passi/s)."""
+        fine = self._movimento(f"PROVA {int(colonna)} {int(passi)}", colonna, attendi, timeout)
+        return fine[colonna]["pos"] if fine else None
 
-    def move(self, passi, attendi=True, timeout=120.0):
-        riga = self._movimento(f"MOVE {int(passi)}", ("OK",), timeout, attendi)
-        return _leggi_pos(riga) if riga else None
+    def goto(self, colonna, posizione, durata=None, attendi=True, timeout=None):
+        """Va alla posizione assoluta (serve home()). Restituisce la posizione finale.
 
-    def goto(self, posizione, attendi=True, timeout=120.0):
-        riga = self._movimento(f"GOTO {int(posizione)}", ("OK",), timeout, attendi)
-        return _leggi_pos(riga) if riga else None
+        Con durata (secondi) il firmware sceglie la velocita' perche' il movimento
+        duri quel tempo, con l'accelerazione della colonna; se non ci sta solleva
+        OctopusError con la durata minima.
+        """
+        testo = f"GOTO {int(colonna)} {int(posizione)}"
+        if durata is not None:
+            testo += f" {max(1, round(durata * 1000))}"
+        if timeout is None:
+            timeout = max(120.0, 2 * (durata or 0) + 10)
+        fine = self._movimento(testo, colonna, attendi, timeout)
+        return fine[colonna]["pos"] if fine else None
 
-    def home(self, timeout=180.0):
-        self._movimento("HOME", ("OK HOME",), timeout, True)
+    def home(self, colonne=None, attendi=True, timeout=180.0):
+        """Ricerca dello zero sul MIN (None = tutte le colonne insieme)."""
+        self._movimento(f"HOME {self._spec(colonne)}", colonne, attendi, timeout)
 
-    def misura(self, timeout=180.0):
-        """Dopo home(): va verso MAX. Restituisce (max_trigger, utile)."""
-        riga = self._movimento("MISURA", ("CORSA",), timeout, True)
-        valori = dict(c.partition("=")[::2] for c in riga.split()[1:])
-        return int(valori["max_trigger"]), int(valori["utile"])
+    def misura(self, colonna, timeout=300.0):
+        """Dopo home(): va verso MAX e misura la corsa. Restituisce (max_trigger, utile)."""
+        return self.misura_tutte(colonna, timeout)[colonna]
 
-    def verifica_zero(self, avvicinamento=150, oltre=100, pausa=0.01, timeout=60.0):
+    def misura_tutte(self, colonne=None, timeout=300.0):
+        """Misura insieme piu' colonne. Restituisce {colonna: (max_trigger, utile)}."""
+        fine = self._movimento(f"MISURA {self._spec(colonne)}", colonne, True, timeout)
+        return {c: (e["max_trigger"], e["utile"]) for c, e in fine.items()}
+
+    def verifica_zero(self, colonna, avvicinamento=150, oltre=100, pausa=0.01, timeout=60.0):
         """Controllo dei passi persi: da pos 0 va verso MIN finche' scatta.
 
         Con PASSI_MARGINE = 200 nel firmware, il MIN deve scattare intorno a
         pos=-200. Arriva veloce fino a -avvicinamento, poi prosegue un passo
-        alla volta (circa 100 passi/s, come l'homing lento), cosi' la misura
-        non dipende dalla velocita'. Restituisce la prima posizione in cui il
-        MIN risulta premuto. Dopo questa prova serve un nuovo home().
+        alla volta, cosi' la misura non dipende dalla velocita'. Restituisce
+        la prima posizione in cui il MIN risulta premuto. Dopo questa prova
+        serve un nuovo home().
         """
-        self.goto(0, timeout=timeout)
+        chiave = f"{colonna}min"
+        self.goto(colonna, 0, timeout=timeout)
         try:
-            pos = self.move(-avvicinamento, timeout=timeout)
-        except OctopusError as e:
-            if "FC_MIN" in str(e):
-                return _leggi_pos(str(e))   # scattato prima del previsto
+            pos = self.move(colonna, -avvicinamento, timeout=timeout)
+        except ErroreColonna as e:
+            if "FC_MIN" in e.evento.get("testo", ""):
+                return e.evento["pos"]   # scattato prima del previsto
             raise
         for _ in range(200 - avvicinamento + oltre):
-            if self.status()["fcmin"] == 1:
+            if self.finecorsa()[chiave] == 1:
                 return pos
             try:
-                pos = self.move(-1, timeout=timeout)
-            except OctopusError as e:
-                if "FC_MIN" in str(e):
-                    return _leggi_pos(str(e)) or pos
+                pos = self.move(colonna, -1, timeout=timeout)
+            except ErroreColonna as e:
+                if "FC_MIN" in e.evento.get("testo", ""):
+                    return e.evento["pos"]
                 raise
-            time.sleep(pausa)
-        raise OctopusError("il finecorsa MIN non e' scattato")
-
-
-def _leggi_pos(riga):
-    for parte in riga.split():
-        if parte.startswith("pos="):
-            return int(parte[4:])
-    return None
+            self.attendi(pausa)
+        raise OctopusError(f"colonna {colonna}: il finecorsa MIN non e' scattato")
