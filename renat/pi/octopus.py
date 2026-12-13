@@ -12,7 +12,8 @@ Esempio:
         print(oct.status())
 
 Protocollo del firmware: righe di testo terminate da '\\n'.
-  - comandi immediati (PING, INFO, STATUS, EN, STOP, INVERTI) -> una risposta
+  - comandi immediati (PING, INFO, STATUS, EN, STOP, VEL, ACC, LED, FADE,
+    PULS, INVERTI) -> una risposta
   - comandi di movimento (MOVE, GOTO, HOME, MISURA) -> "ACK ..." subito,
     poi "OK ..." / "CORSA ..." alla fine, oppure "ERR ...".
 """
@@ -122,6 +123,18 @@ class Octopus:
                 stato[chiave] = valore
         return stato
 
+    def finecorsa(self):
+        """Stato dei 12 finecorsa: {'1min': 0, '1max': 0, ..., '6max': 0}.
+
+        1 = premuto o filo staccato (cablaggio NC). Serve il firmware 1.6 o successivo.
+        """
+        riga = self.comando("FC", lambda r: r.startswith("FC "))
+        stato = {}
+        for coppia in riga.split()[1:]:
+            chiave, _, valore = coppia.partition("=")
+            stato[chiave] = int(valore)
+        return stato
+
     def abilita(self, on=True):
         self.comando(f"EN {1 if on else 0}", lambda r: r.startswith("OK EN"))
 
@@ -129,9 +142,24 @@ class Octopus:
         riga = self.comando("STOP", lambda r: r.startswith("OK STOP"))
         return _leggi_pos(riga)
 
-    # -- LED (funzionano anche durante i movimenti) ----------------------------
+    def velocita(self, vel=None, acc=None):
+        """Imposta velocita' (passi/s) e/o accelerazione (passi/s^2) di MOVE e GOTO.
+
+        Serve il firmware 1.4 o successivo. Senza argomenti legge i valori
+        attuali. Restituisce (vel, acc). Al riavvio della Octopus tornano
+        800 e 400.
+        """
+        if vel is not None:
+            self.comando(f"VEL {int(vel)}", lambda r: r.startswith("OK VEL"))
+        if acc is not None:
+            self.comando(f"ACC {int(acc)}", lambda r: r.startswith("OK ACC"))
+        v = self.comando("VEL", lambda r: r.startswith("OK VEL"))
+        a = self.comando("ACC", lambda r: r.startswith("OK ACC"))
+        return int(v.split()[2]), int(a.split()[2])
+
+    # -- LED e luce del pulsante (funzionano anche durante i movimenti) --------
     def led(self, n, valore):
-        """LED n (1 = FAN0, 2 = FAN1) a luminosita' 0..1000, subito."""
+        """LED n della scenografia (1..4 = FAN0..FAN3) a luminosita' 0..1000, subito."""
         self.comando(f"LED {int(n)} {int(valore)}", lambda r: r.startswith("OK LED"))
 
     def fade(self, n, valore, ms):
@@ -141,6 +169,22 @@ class Octopus:
         """
         self.comando(f"FADE {int(n)} {int(valore)} {int(ms)}",
                      lambda r: r.startswith("OK FADE"))
+
+    def pulsante(self, valore, ms=0):
+        """Luce del pulsante (FAN4) a luminosita' 0..1000.
+
+        Con ms > 0 ci arriva con una dissolvenza. Ferma il respiro.
+        Serve il firmware 1.5 o successivo.
+        """
+        testo = f"PULS {int(valore)}" + (f" {int(ms)}" if ms else "")
+        self.comando(testo, lambda r: r.startswith("OK PULS"))
+
+    def pulsante_respiro(self, periodo_ms=3000):
+        """La luce del pulsante "respira" (1000 -> 100 -> 1000) con questo periodo.
+
+        Il respiro lo esegue la Octopus finche' non arriva un altro comando PULS.
+        """
+        self.comando(f"PULS RESPIRO {int(periodo_ms)}", lambda r: r.startswith("OK PULS"))
 
     # -- movimenti ------------------------------------------------------------
     def _movimento(self, testo, fine, timeout, attendi):

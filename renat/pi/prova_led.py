@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Prova dei LED eagle eye sulla Octopus (firmware octopus_colonna 1.3+).
+"""Prova dei LED eagle eye della scenografia sulla Octopus (firmware octopus_colonna 1.5+).
+
+LED 1..4 = uscite FAN0..FAN3, jumper di tensione su 12V.
 
 Uso:
     python3 prova_led.py               # gradini e dissolvenze sul LED 1
-    python3 prova_led.py --led 2       # stesso test sul LED 2
+    python3 prova_led.py --led 3       # stesso test sul LED 3 (FAN2)
     python3 prova_led.py --calore 60   # 60 minuti al massimo, per il calore
 
 Durante i gradini riprendi il LED con la fotocamera del telefono:
@@ -19,7 +21,8 @@ from octopus import Octopus
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--led", type=int, default=1)
+    parser.add_argument("--led", type=int, default=1, choices=range(1, 5),
+                        help="1..4 = FAN0..FAN3")
     parser.add_argument("--calore", type=int, default=0,
                         help="minuti al massimo consentito (0 = salta)")
     args = parser.parse_args()

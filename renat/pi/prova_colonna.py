@@ -5,6 +5,8 @@ Uso:
     python3 prova_colonna.py               # 1 ciclo
     python3 prova_colonna.py --cicli 20    # prova di durata
     python3 prova_colonna.py --log         # mostra anche i comandi scambiati
+    python3 prova_colonna.py --cicli 20 --vel 4800 --acc 9600
+                                           # a un'altra velocita' (firmware 1.4+)
 
 Ogni ciclo: va a 25%, 75%, 50% della corsa e torna a 0, poi controlla
 dove scatta il finecorsa MIN (deve essere intorno a -200: se si sposta,
@@ -22,11 +24,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cicli", type=int, default=1)
     parser.add_argument("--log", action="store_true")
+    parser.add_argument("--vel", type=int, help="passi/s di GOTO (firmware 1.4+)")
+    parser.add_argument("--acc", type=int, help="passi/s^2 di GOTO (firmware 1.4+)")
     args = parser.parse_args()
 
     with Octopus(log=args.log) as oct:
         print(oct.info())
         try:
+            if args.vel or args.acc:
+                vel, acc = oct.velocita(args.vel, args.acc)
+                print(f"Velocita' {vel} passi/s, accelerazione {acc} passi/s^2")
             print("Homing...")
             oct.home()
             print("Misura della corsa...")
