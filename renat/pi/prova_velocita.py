@@ -78,7 +78,7 @@ def main():
                         oct.goto(c, utile)
                         tempi.append(time.monotonic() - t0)
                         oct.goto(c, 0)
-                    scarto = oct.verifica_zero(c) + 200
+                    scarto = oct.verifica_zero(c) + oct.margine
                 except OctopusError as e:
                     print(f"\n  -> ERRORE: {e}")
                     print("     Probabili passi persi: questa velocita' e' troppo alta.")

@@ -10,7 +10,8 @@ Uso:
                                                # a un'altra velocita'
 
 Ogni ciclo: va a 25%, 75%, 50% della corsa e torna a 0, poi controlla
-dove scatta il finecorsa MIN (deve essere intorno a -200: se si sposta,
+dove scatta il finecorsa MIN (deve essere intorno a -800, il margine dello
+zero dalla 2.1: se si sposta,
 il motore ha perso passi) e rifa' l'homing.
 Ctrl+C ferma il motore e termina. Serve il firmware octopus_colonne 2.x.
 """
@@ -50,10 +51,10 @@ def main():
                 for frazione in (0.25, 0.75, 0.5, 0.0):
                     oct.goto(c, round(utile * frazione))
                 scatto = oct.verifica_zero(c)
-                derive.append(scatto + 200)
+                derive.append(scatto + oct.margine)
                 oct.home(c)
                 print(f"Ciclo {n}/{args.cicli}: {time.monotonic() - t0:.0f} s, "
-                      f"MIN scattato a {scatto} (scarto {scatto + 200:+d} passi)")
+                      f"MIN scattato a {scatto} (scarto {scatto + oct.margine:+d} passi)")
 
             print(f"\nCicli completati: {len(derive)}. "
                   f"Scarto MIN: min {min(derive):+d}, max {max(derive):+d} passi")

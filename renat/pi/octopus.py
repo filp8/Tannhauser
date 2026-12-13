@@ -94,6 +94,7 @@ class Octopus:
         self.log = log
         self.battito = battito
         self.n_colonne = 6
+        self.margine = 200          # passi tra il punto di scatto del MIN e lo zero
         self._eventi = []            # eventi arrivati e non ancora consegnati
         self._pong_attesi = 0        # PING mandati dal battito
         self._ultimo_invio = 0.0
@@ -111,6 +112,8 @@ class Octopus:
             for parte in versione.split():
                 if parte.startswith("colonne="):
                     self.n_colonne = int(parte[8:])
+                if parte.startswith("margine="):
+                    self.margine = int(parte[8:])
 
     # -- gestione connessione ------------------------------------------------
     def close(self):
@@ -446,16 +449,19 @@ class Octopus:
         fine = self._movimento(f"MISURA {self._spec(colonne)}", colonne, True, timeout)
         return {c: (e["max_trigger"], e["utile"]) for c, e in fine.items()}
 
-    def verifica_zero(self, colonna, avvicinamento=150, oltre=100, pausa=0.01, timeout=60.0):
+    def verifica_zero(self, colonna, avvicinamento=None, oltre=100, pausa=0.01, timeout=60.0):
         """Controllo dei passi persi: da pos 0 va verso MIN finche' scatta.
 
-        Con PASSI_MARGINE = 200 nel firmware, il MIN deve scattare intorno a
-        pos=-200. Arriva veloce fino a -avvicinamento, poi prosegue un passo
+        Il MIN deve scattare intorno a pos=-margine (800 passi dalla 2.1, letto
+        da INFO). Arriva veloce fino a -avvicinamento (di base margine - 50),
+        poi prosegue un passo
         alla volta, cosi' la misura non dipende dalla velocita'. Restituisce
         la prima posizione in cui il MIN risulta premuto. Dopo questa prova
         serve un nuovo home().
         """
         chiave = f"{colonna}min"
+        if avvicinamento is None:
+            avvicinamento = self.margine - 50
         self.goto(colonna, 0, timeout=timeout)
         try:
             pos = self.move(colonna, -avvicinamento, timeout=timeout)
@@ -463,7 +469,7 @@ class Octopus:
             if "FC_MIN" in e.evento.get("testo", ""):
                 return e.evento["pos"]   # scattato prima del previsto
             raise
-        for _ in range(200 - avvicinamento + oltre):
+        for _ in range(self.margine - avvicinamento + oltre):
             if self.finecorsa()[chiave] == 1:
                 return pos
             try:

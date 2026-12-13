@@ -12,7 +12,7 @@
 
   Comandi (maiuscole o minuscole):
     PING                  -> PONG
-    INFO                  -> versione, clock, numero di colonne
+    INFO                  -> versione, clock, numero di colonne, margine dello zero (passi)
     STATUS                -> stato di tutte le colonne in una riga (vedi sotto)
     FC                    -> stato dei 12 finecorsa: "FC 1min=0 1max=0 ... 6max=0"
                              (0 = libero, 1 = premuto o filo staccato)
@@ -23,7 +23,8 @@
                              millisecondi, con l'accelerazione ACC della colonna
     HOME [col]            -> ricerca dello zero sul MIN (senza col: tutte insieme):
                              avvicinamento a 4000 passi/s (10 mm/s), poi stacco e
-                             riavvicinamento lento a 100 passi/s come nella 1.6
+                             riavvicinamento lento a 100 passi/s come nella 1.6;
+                             lo zero e' 800 passi (2 mm) dopo il punto di scatto
     MISURA [col]          -> dopo HOME: misura la corsa fino al MAX (senza col: tutte),
                              con lo stesso avvicinamento veloce + lento
     STOP [col]            -> ferma subito (senza col: tutte)
@@ -113,7 +114,7 @@
 // ---------------------------------------------------------------------------
 // Configurazione
 // ---------------------------------------------------------------------------
-const char FW_VERSION[] = "octopus_colonne 2.0";
+const char FW_VERSION[] = "octopus_colonne 2.1";
 
 const uint8_t N_COLONNE = 6;
 const uint8_t TUTTE     = (1 << N_COLONNE) - 1;   // maschera di tutte le colonne
@@ -146,8 +147,10 @@ const uint32_t MS_MAX_DURATA = 600000;  // GOTO con ms: al massimo 10 minuti
 const float VEL_HOME_VELOCE  = 4000.0;  // passi/s, avvicinamento a MIN (HOME) e MAX (MISURA): 10 mm/s
 const float ACC_HOME         = 8000.0;  // passi/s^2 dell'avvicinamento veloce (rampa di 0,5 s)
 const float VEL_HOME_LENTA   = 100.0;   // passi/s, stacco e riavvicinamento lento
+const float VEL_MARGINE      = 400.0;   // passi/s, dal punto di scatto allo zero
 const long  PASSI_STACCO     = 200;     // stacco dal finecorsa durante HOME e MISURA
-const long  PASSI_MARGINE    = 200;     // lo zero e' a questa distanza dal MIN (e la corsa dal MAX)
+const long  PASSI_MARGINE    = 800;     // lo zero e' a questa distanza dal MIN (e la corsa dal MAX):
+                                        // 2 mm con vite passo 4, la leva non resta premuta (1.6 e 2.0: 200)
 const long  PASSI_LIMITE     = 200000;  // sicurezza: HOME/MISURA oltre = errore
 const long  PASSI_PROVA_MAX  = 3200;    // PROVA: al massimo 2 giri
 const long  VEL_PROVA_MAX    = 1600;    // PROVA: al massimo 1 giro al secondo
@@ -1210,7 +1213,9 @@ void handleCommand(char *riga) {
     out.print(" clock=");
     out.print((long)SystemCoreClock);
     out.print(" colonne=");
-    out.println((int)N_COLONNE);
+    out.print((int)N_COLONNE);
+    out.print(" margine=");
+    out.println(PASSI_MARGINE);
   } else if (strcmp(cmd, "STATUS") == 0) {
     stampaStato();
   } else if (strcmp(cmd, "FC") == 0) {
@@ -1327,7 +1332,7 @@ void aggiornaColonna(uint8_t c) {
       if (fcMin) {
         // Punto di intervento del MIN: lo zero sara' PASSI_MARGINE piu' avanti
         m.setCurrentPosition(-PASSI_MARGINE);
-        velocitaCostante(c, VEL_HOME_LENTA);
+        velocitaCostante(c, VEL_MARGINE);
         k.stato = HOME_MARGINE;
         break;
       }
