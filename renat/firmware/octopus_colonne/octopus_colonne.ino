@@ -1,9 +1,13 @@
 /*
   octopus_colonne - BTT Octopus V1.1 (STM32F446ZE, quarzo 12 MHz)
   Sei colonne: motori su MOTOR0..MOTOR5 (driver TMC2209 in STEP/DIR, 1/8 di
-  micropasso), 12 finecorsa, 4 LED della scenografia e luce del pulsante.
-  Comandi via USB seriale dal Raspberry Pi (righe terminate da '\n').
-  Sostituisce octopus_colonna 1.6 (una colonna), che resta come ripiego.
+  micropasso), UN SOLO finecorsa per colonna (MIN), 4 LED della scenografia e
+  luce del pulsante. Comandi via USB seriale dal Raspberry Pi (righe terminate da '\n').
+
+  Versione 3: niente finecorsa MAX e niente EXP1. Il lato MAX e' protetto dalla
+  corsa di ogni colonna, che il Pi manda all'avvio con CORSA (dal suo config.yaml):
+  senza corsa nota GOTO viene rifiutato e MOVE verso MAX fa al massimo 4 mm.
+  La versione 2.1, con MIN e MAX, resta nella storia git.
 
   Colonne: numeri da 1 a 6. Dove e' scritto [col] si puo' dare:
     3        una colonna
@@ -12,29 +16,34 @@
 
   Comandi (maiuscole o minuscole):
     PING                  -> PONG
-    INFO                  -> versione, clock, numero di colonne, margine dello zero (passi)
+    INFO                  -> versione, clock, numero di colonne, margine dello zero
+                             (passi) e finecorsa=MIN
     STATUS                -> stato di tutte le colonne in una riga (vedi sotto)
-    FC                    -> stato dei 12 finecorsa: "FC 1min=0 1max=0 ... 6max=0"
+    FC                    -> stato dei 6 finecorsa MIN: "FC 1min=0 2min=0 ... 6min=0"
                              (0 = libero, 1 = premuto o filo staccato)
     EN [col] 0|1          -> disabilita / abilita i driver (senza col: tutti)
-    MOVE <c> <passi>      -> movimento relativo (+ verso MAX, - verso MIN)
-    GOTO <c> <pos> [ms]   -> dopo HOME: va alla posizione assoluta. Con ms la
-                             velocita' e' calcolata perche' il movimento duri ms
-                             millisecondi, con l'accelerazione ACC della colonna
+    MOVE <c> <passi>      -> movimento relativo (+ verso MAX, - verso MIN).
+                             Verso MAX: fino alla corsa se la colonna e' homed e la
+                             corsa e' nota, altrimenti al massimo 1600 passi (4 mm)
+    GOTO <c> <pos> [ms]   -> dopo HOME e con la corsa nota: posizione assoluta 0..corsa.
+                             Con ms la velocita' e' calcolata perche' il movimento duri
+                             ms millisecondi, con l'accelerazione ACC della colonna
     HOME [col]            -> ricerca dello zero sul MIN (senza col: tutte insieme):
                              avvicinamento a 4000 passi/s (10 mm/s), poi stacco e
-                             riavvicinamento lento a 100 passi/s come nella 1.6;
-                             lo zero e' 800 passi (2 mm) dopo il punto di scatto
-    MISURA [col]          -> dopo HOME: misura la corsa fino al MAX (senza col: tutte),
-                             con lo stesso avvicinamento veloce + lento
+                             riavvicinamento lento a 100 passi/s; lo zero e' 800 passi
+                             (2 mm) dopo il punto di scatto. Se il MIN non arriva entro
+                             la distanza attesa -> errore: colonna gia' homed pos + 8 mm,
+                             altrimenti corsa + 8 mm (senza corsa nota: 258 mm)
     STOP [col]            -> ferma subito (senza col: tutte)
     VEL                   -> mostra le velocita' di MOVE e GOTO senza ms (passi/s)
     VEL <col> <v>         -> imposta la velocita' (10..10000, all'avvio 800)
     ACC                   -> mostra le accelerazioni (passi/s^2)
     ACC <col> <a>         -> imposta l'accelerazione (10..50000, all'avvio 4000),
                              usata anche da GOTO con ms
-    CORSA                 -> mostra le corse utili (-1 = non nota)
-    CORSA <c> <passi>     -> imposta la corsa utile (dal config.yaml del Pi), -1 = non nota
+    CORSA                 -> mostra le corse utili (-1 = non nota, cosi' all'avvio)
+    CORSA <c> <passi>     -> imposta la corsa utile (0..100000, -1 = non nota).
+                             La manda il Pi dal config.yaml; si misura con
+                             pi/misura_corsa.py
     INVERTI <col> [0|1]   -> verso del motore: senza valore lo inverte, con 0|1 lo imposta
     PROVA <c> <passi>     -> collaudo dello slot: movimento SENZA finecorsa,
                              al massimo 3200 passi e 1600 passi/s
@@ -55,20 +64,31 @@
   Eventi: righe che arrivano quando un movimento finisce, in qualunque momento:
     EV FINE c=3 pos=1234                       MOVE, GOTO o PROVA arrivato
     EV HOME c=3 pos=0                          homing riuscito
-    EV CORSA c=3 max_trigger=80421 utile=80221 misura riuscita
     EV STOP c=3 pos=1234                       fermato dal comando STOP
     EV ERR c=3 pos=1234 <testo>                errore: finecorsa, homing, silenzio del Pi
 
   STATUS: una riga, valori per colonna separati da virgole (colonne 1..6):
-    STATUS stato=FERMO,... pos=... homed=... corsa=... fcmin=... fcmax=... en=...
-           dirinv=... vel=... acc=... led=l1,l2,l3,l4 puls=.. respiro=.. wd=..
+    STATUS stato=FERMO,... pos=... homed=... corsa=... fcmin=... en=... dirinv=...
+           vel=... acc=... led=l1,l2,l3,l4 puls=.. respiro=.. wd=..
            uptime=<s> reset=<causa dell'ultimo riavvio>
 
   Sicurezza:
     - All'avvio gli EN di tutti e otto gli slot (MOTOR0..MOTOR7) sono alti:
       nessun driver abilitato.
+    - Lato MIN: il finecorsa ferma ogni movimento verso MIN (anche un filo
+      staccato, con il cablaggio NC). Se scatta durante un movimento verso MAX
+      partito con il MIN libero: errore (verso del motore invertito, o filo
+      staccato se la colonna ha gia' fatto HOME).
+    - Lato MAX: nessun finecorsa. GOTO e MOVE non superano la corsa; senza
+      corsa nota GOTO e' rifiutato e MOVE verso MAX fa al massimo 4 mm.
+      HOME si ferma con errore se non trova il MIN entro la distanza attesa.
+      ATTENZIONE: con il verso del motore invertito HOME porta il carrello
+      contro la battuta lato MAX. Per una colonna nuova, prima del primo HOME
+      controllare il verso con un MOVE di pochi mm verso MIN (pi/misura_corsa.py
+      lo fa da solo); poi il Pi lo reimposta dal config.yaml a ogni avvio.
     - Watchdog interno (IWDG, 2 s): se il firmware si blocca la scheda si
-      riavvia con i motori disabilitati; STATUS mostra reset=IWDG e homed=0.
+      riavvia con i motori disabilitati; STATUS mostra reset=IWDG e homed=0,
+      e le corse tornano -1 (il Pi le rimanda).
     - Watchdog del collegamento (WD, 5 s): se dal Pi non arriva nessuna riga
       per quel tempo, le colonne in movimento si fermano (EV ERR ... SILENZIO)
       e la luce del pulsante si spegne. Il Pi deve quindi mandare qualcosa
@@ -77,16 +97,16 @@
     - L'uscita seriale non blocca mai il loop dei motori (coda di 2 KB).
 
   Pin dei driver (STEP/DIR/EN, EN attivo basso) e finecorsa:
-    colonna 1: MOTOR0    PF13/PF12/PF14   MIN STOP_0 (PG6)   MAX STOP_6 (PG14)
-    colonna 2: MOTOR1    PG0/PG1/PF15     MIN STOP_1 (PG9)   MAX STOP_7 (PG15)
-    colonna 3: MOTOR2_1  PF11/PG3/PG5     MIN STOP_2 (PG10)  MAX EXP1 pin 3 (PE9)
-    colonna 4: MOTOR3    PG4/PC1/PA0      MIN STOP_3 (PG11)  MAX EXP1 pin 4 (PE10)
-    colonna 5: MOTOR4    PF9/PF10/PG2     MIN STOP_4 (PG12)  MAX EXP1 pin 5 (PE12)
-    colonna 6: MOTOR5    PC13/PF0/PF1     MIN STOP_5 (PG13)  MAX EXP1 pin 6 (PE13)
+    colonna 1: MOTOR0    PF13/PF12/PF14   MIN STOP_0 (PG6)
+    colonna 2: MOTOR1    PG0/PG1/PF15     MIN STOP_1 (PG9)
+    colonna 3: MOTOR2_1  PF11/PG3/PG5     MIN STOP_2 (PG10)
+    colonna 4: MOTOR3    PG4/PC1/PA0      MIN STOP_3 (PG11)
+    colonna 5: MOTOR4    PF9/PF10/PG2     MIN STOP_4 (PG12)
+    colonna 6: MOTOR5    PC13/PF0/PF1     MIN STOP_5 (PG13)
     MOTOR6 (EN PD4) e MOTOR7 (EN PE0): non usati, sempre disabilitati.
+    STOP_6, STOP_7 ed EXP1 non si usano piu'.
   Finecorsa D2F-L cablati NC: COM -> GND, NC -> segnale (5V NON collegato).
   Non premuto = LOW. Premuto o filo staccato = HIGH (il motore si ferma).
-  COM dei finecorsa su EXP1 -> EXP1 pin 9 (GND). EXP1 pin 10 (5V) non si usa.
 
   Uscite ventola, jumper di tensione su 12V (MAI su V_FUSED per i LED eagle eye):
     FAN0..FAN3 -> LED 1..4 della scenografia, FAN4 -> luce del pulsante, FAN5 libera.
@@ -114,27 +134,29 @@
 // ---------------------------------------------------------------------------
 // Configurazione
 // ---------------------------------------------------------------------------
-const char FW_VERSION[] = "octopus_colonne 2.1";
+const char FW_VERSION[] = "octopus_colonne 3.0";
 
 const uint8_t N_COLONNE = 6;
 const uint8_t TUTTE     = (1 << N_COLONNE) - 1;   // maschera di tutte le colonne
 
 struct PinColonna {
   uint32_t step, dir, en;   // driver
-  uint32_t fcMin, fcMax;    // finecorsa
+  uint32_t fcMin;           // finecorsa MIN (l'unico)
 };
 const PinColonna PIN_COL[N_COLONNE] = {
-  { PF13, PF12, PF14, PG6,  PG14 },   // colonna 1: MOTOR0,   STOP_0, STOP_6
-  { PG0,  PG1,  PF15, PG9,  PG15 },   // colonna 2: MOTOR1,   STOP_1, STOP_7
-  { PF11, PG3,  PG5,  PG10, PE9  },   // colonna 3: MOTOR2_1, STOP_2, EXP1 pin 3
-  { PG4,  PC1,  PA0,  PG11, PE10 },   // colonna 4: MOTOR3,   STOP_3, EXP1 pin 4
-  { PF9,  PF10, PG2,  PG12, PE12 },   // colonna 5: MOTOR4,   STOP_4, EXP1 pin 5
-  { PC13, PF0,  PF1,  PG13, PE13 },   // colonna 6: MOTOR5,   STOP_5, EXP1 pin 6
+  { PF13, PF12, PF14, PG6  },   // colonna 1: MOTOR0,   MIN su STOP_0
+  { PG0,  PG1,  PF15, PG9  },   // colonna 2: MOTOR1,   MIN su STOP_1
+  { PF11, PG3,  PG5,  PG10 },   // colonna 3: MOTOR2_1, MIN su STOP_2
+  { PG4,  PC1,  PA0,  PG11 },   // colonna 4: MOTOR3,   MIN su STOP_3
+  { PF9,  PF10, PG2,  PG12 },   // colonna 5: MOTOR4,   MIN su STOP_4
+  { PC13, PF0,  PF1,  PG13 },   // colonna 6: MOTOR5,   MIN su STOP_5
 };
 const uint32_t PIN_EN_NON_USATI[] = { PD4, PE0 };   // MOTOR6, MOTOR7
 const uint32_t LED_STATUS = PA13;
 
-// Verso di ogni colonna: metti true se MOVE + va verso MIN (colonna 1 provata: false)
+// Verso di ogni colonna all'accensione (true se MOVE + va verso MIN; colonna 1
+// provata: false). Il Pi lo reimposta dal suo config.yaml (voce "inverti"):
+// lasciare tutto false e correggere li'.
 const bool INVERTI_DIR[N_COLONNE] = { false, false, false, false, false, false };
 
 const long  VEL_DEFAULT      = 800;     // passi/s all'accensione (comando VEL)
@@ -144,14 +166,17 @@ const long  ACC_LIMITE       = 50000;   // massimo accettato da ACC
 const float VEL_MAX_DURATA   = 5200.0;  // GOTO con ms: mai oltre (13 mm/s con vite passo 4)
 const float VEL_MIN_DURATA   = 1.0;     // GOTO con ms: mai sotto
 const uint32_t MS_MAX_DURATA = 600000;  // GOTO con ms: al massimo 10 minuti
-const float VEL_HOME_VELOCE  = 4000.0;  // passi/s, avvicinamento a MIN (HOME) e MAX (MISURA): 10 mm/s
+const float VEL_HOME_VELOCE  = 4000.0;  // passi/s, avvicinamento veloce al MIN: 10 mm/s
 const float ACC_HOME         = 8000.0;  // passi/s^2 dell'avvicinamento veloce (rampa di 0,5 s)
 const float VEL_HOME_LENTA   = 100.0;   // passi/s, stacco e riavvicinamento lento
 const float VEL_MARGINE      = 400.0;   // passi/s, dal punto di scatto allo zero
-const long  PASSI_STACCO     = 200;     // stacco dal finecorsa durante HOME e MISURA
-const long  PASSI_MARGINE    = 800;     // lo zero e' a questa distanza dal MIN (e la corsa dal MAX):
+const long  PASSI_STACCO     = 200;     // stacco dal finecorsa durante HOME
+const long  PASSI_MARGINE    = 800;     // lo zero e' a questa distanza dal punto di scatto del MIN:
                                         // 2 mm con vite passo 4, la leva non resta premuta (1.6 e 2.0: 200)
-const long  PASSI_LIMITE     = 200000;  // sicurezza: HOME/MISURA oltre = errore
+const long  CORSA_MASSIMA    = 100000;  // corsa piu' lunga accettata da CORSA (250 mm con vite passo 4)
+const long  PASSI_TOLLERANZA_HOME = 2400; // HOME: MIN non trovato entro corsa + margine + 6 mm = errore
+const long  PASSI_JOG_MAX    = 1600;    // MOVE verso MAX senza corsa nota (o prima di HOME): max 4 mm
+const long  PASSI_GUARDIA_MIN = 100;    // MIN che scatta andando verso MAX (dopo questi passi) = verso invertito
 const long  PASSI_PROVA_MAX  = 3200;    // PROVA: al massimo 2 giri
 const long  VEL_PROVA_MAX    = 1600;    // PROVA: al massimo 1 giro al secondo
 
@@ -177,24 +202,23 @@ const uint32_t LED_PERIODO_MS  = 5;              // aggiornamento delle dissolve
 // ---------------------------------------------------------------------------
 enum Stato : uint8_t {
   FERMO, MOVIMENTO, FRENATA,
-  HOME_VELOCE, HOME_STACCO, HOME_LENTO, HOME_MARGINE,
-  MISURA_VELOCE, MISURA_STACCO, MISURA_LENTA
+  HOME_VELOCE, HOME_STACCO, HOME_LENTO, HOME_MARGINE
 };
 const char *const NOMI_STATO[] = {
   "FERMO", "MOVIMENTO", "FRENATA",
-  "HOME_VELOCE", "HOME_STACCO", "HOME_LENTO", "HOME_MARGINE",
-  "MISURA_VELOCE", "MISURA_STACCO", "MISURA_LENTA"
+  "HOME_VELOCE", "HOME_STACCO", "HOME_LENTO", "HOME_MARGINE"
 };
 
 struct Colonna {
-  PinName fcMin, fcMax;
+  PinName fcMin;
   Stato stato;
   bool homed;
   bool abilitato;
   bool dirInvertita;
   bool senzaFinecorsa;   // movimento PROVA in corso
-  long corsa;            // posizione massima per GOTO (-1 = non nota)
-  long inizioFase;       // posizione all'inizio della fase di HOME/MISURA
+  bool minAllaPartenza;  // MIN gia' premuto quando e' partito il movimento
+  long corsa;            // posizione massima per GOTO e MOVE (-1 = non nota)
+  long inizioFase;       // posizione all'inizio del movimento o della fase di HOME
   long velMax;           // passi/s di MOVE e GOTO senza ms
   long accel;            // passi/s^2 di MOVE e GOTO
 };
@@ -212,7 +236,7 @@ struct CanaleLed {
 };
 
 // Campi per colonna di STATUS e delle risposte di VEL, ACC, CORSA, EN, INVERTI
-enum Campo { C_POS, C_HOMED, C_CORSA, C_FCMIN, C_FCMAX, C_EN, C_DIRINV, C_VEL, C_ACC };
+enum Campo { C_POS, C_HOMED, C_CORSA, C_FCMIN, C_EN, C_DIRINV, C_VEL, C_ACC };
 
 // ---------------------------------------------------------------------------
 // Bootloader DFU senza jumper
@@ -473,11 +497,28 @@ void avviaMovimento(uint8_t c, long obiettivo, float vel, float acc, bool senzaF
   motore[c].setAcceleration(acc);
   motore[c].moveTo(obiettivo);
   col[c].senzaFinecorsa = senzaFinecorsa;
+  col[c].minAllaPartenza = premuto(col[c].fcMin);
+  col[c].inizioFase = motore[c].currentPosition();
   col[c].stato = MOVIMENTO;
+}
+
+// Quanto puo' viaggiare HOME prima di dichiarare il MIN non trovato.
+// Colonna gia' homed: il MIN deve scattare a pos + margine, con 6 mm di tolleranza.
+// Altrimenti il carrello e' al massimo a fine corsa (senza corsa nota: 250 mm).
+long distanzaMassimaHome(uint8_t c) {
+  long distanza;
+  if (col[c].homed) {
+    long pos = motore[c].currentPosition();
+    distanza = (pos > 0) ? pos : 0;
+  } else {
+    distanza = (col[c].corsa >= 0) ? col[c].corsa : CORSA_MASSIMA;
+  }
+  return distanza + PASSI_MARGINE + PASSI_TOLLERANZA_HOME;
 }
 
 void avviaHome(uint8_t c) {
   AccelStepper &m = motore[c];
+  long limite = distanzaMassimaHome(c);   // prima di azzerare homed e posizione
   abilita(c, true);
   col[c].homed = false;
   m.setCurrentPosition(0);
@@ -486,22 +527,13 @@ void avviaHome(uint8_t c) {
     velocitaCostante(c, VEL_HOME_LENTA);   // gia' sul MIN: si stacca subito
     col[c].stato = HOME_STACCO;
   } else {
+    // Il carrello non puo' essere oltre la corsa (+ qualche mm): se il MIN non
+    // arriva entro questa distanza, il verso e' sbagliato o il finecorsa e' guasto
     m.setMaxSpeed(VEL_HOME_VELOCE);
     m.setAcceleration(ACC_HOME);
-    m.moveTo(-PASSI_LIMITE);
+    m.moveTo(-limite);
     col[c].stato = HOME_VELOCE;
   }
-}
-
-void avviaMisura(uint8_t c) {
-  AccelStepper &m = motore[c];
-  abilita(c, true);
-  fermaSubito(c);
-  col[c].inizioFase = m.currentPosition();
-  m.setMaxSpeed(VEL_HOME_VELOCE);
-  m.setAcceleration(ACC_HOME);
-  m.moveTo(m.currentPosition() + PASSI_LIMITE);
-  col[c].stato = MISURA_VELOCE;
 }
 
 // Tempo minimo (s) per percorrere d passi partendo e arrivando da fermi
@@ -729,7 +761,6 @@ long valoreCampo(uint8_t c, Campo campo) {
     case C_HOMED:  return col[c].homed ? 1 : 0;
     case C_CORSA:  return col[c].corsa;
     case C_FCMIN:  return premuto(col[c].fcMin) ? 1 : 0;
-    case C_FCMAX:  return premuto(col[c].fcMax) ? 1 : 0;
     case C_EN:     return col[c].abilitato ? 1 : 0;
     case C_DIRINV: return col[c].dirInvertita ? 1 : 0;
     case C_VEL:    return col[c].velMax;
@@ -762,7 +793,6 @@ void stampaStato() {
   stampaCampo("homed", C_HOMED);
   stampaCampo("corsa", C_CORSA);
   stampaCampo("fcmin", C_FCMIN);
-  stampaCampo("fcmax", C_FCMAX);
   stampaCampo("en", C_EN);
   stampaCampo("dirinv", C_DIRINV);
   stampaCampo("vel", C_VEL);
@@ -793,10 +823,6 @@ void stampaFinecorsa() {
     out.print((int)(c + 1));
     out.print("min=");
     out.print(premuto(col[c].fcMin) ? 1 : 0);
-    out.print(' ');
-    out.print((int)(c + 1));
-    out.print("max=");
-    out.print(premuto(col[c].fcMax) ? 1 : 0);
   }
   out.println();
 }
@@ -963,8 +989,10 @@ void comandoCorsa(char *arg[], uint8_t n) {
   if (n == 2) {
     uint8_t c;
     long v;
-    if (!leggiColonna(arg[0], c) || !leggiNumero(arg[1], v) || v < -1 || v > PASSI_LIMITE) {
-      out.println("ERR USO: CORSA <colonna> <passi> (-1 = non nota)");
+    if (!leggiColonna(arg[0], c) || !leggiNumero(arg[1], v) || v < -1 || v > CORSA_MASSIMA) {
+      out.print("ERR USO: CORSA <colonna> <0..");
+      out.print(CORSA_MASSIMA);
+      out.println(" passi> (-1 = non nota)");
       return;
     }
     col[c].corsa = v;
@@ -994,8 +1022,7 @@ void comandoInverti(char *arg[], uint8_t n) {
     if (nuovo != col[c].dirInvertita) {
       col[c].dirInvertita = nuovo;
       motore[c].setPinsInverted(nuovo, false, true);
-      col[c].homed = false;   // lo zero va ritrovato
-      col[c].corsa = -1;
+      col[c].homed = false;   // lo zero va ritrovato (la corsa resta: e' una lunghezza)
     }
   }
   rispostaCampo("INVERTI", C_DIRINV);
@@ -1015,6 +1042,36 @@ void comandoWd(char *arg[], uint8_t n) {
   }
   out.print("OK WD ");
   out.println((long)wdMs);
+}
+
+// Senza finecorsa MAX: un MOVE verso MAX non deve superare la corsa. Se la
+// colonna non e' homed o la corsa non e' nota, al massimo PASSI_JOG_MAX.
+bool verificaVersoMax(uint8_t c, long passi) {
+  if (col[c].homed && col[c].corsa >= 0) {
+    long arrivo = motore[c].currentPosition() + passi;
+    if (arrivo > col[c].corsa) {
+      out.print("ERR FUORI_CORSA colonna ");
+      out.print((int)(c + 1));
+      out.print(": da qui al massimo +");
+      long resto = col[c].corsa - motore[c].currentPosition();
+      out.print(resto > 0 ? resto : 0L);
+      out.print(" passi (corsa ");
+      out.print(col[c].corsa);
+      out.println(")");
+      return false;
+    }
+    return true;
+  }
+  if (passi > PASSI_JOG_MAX) {
+    out.print("ERR SENZA_CORSA colonna ");
+    out.print((int)(c + 1));
+    out.print(": verso MAX al massimo ");
+    out.print(PASSI_JOG_MAX);
+    out.print(" passi per comando finche' ");
+    out.println(col[c].homed ? "la corsa non e' nota (CORSA)" : "la colonna non fa HOME");
+    return false;
+  }
+  return true;
 }
 
 // MOVE <c> <passi> e PROVA <c> <passi>
@@ -1045,8 +1102,7 @@ void comandoMove(bool prova, char *arg[], uint8_t n) {
       out.println("ERR FC_MIN premuto: non vado verso MIN");
       return;
     }
-    if (passi > 0 && premuto(col[c].fcMax)) {
-      out.println("ERR FC_MAX premuto: non vado verso MAX");
+    if (passi > 0 && !verificaVersoMax(c, passi)) {
       return;
     }
   }
@@ -1074,7 +1130,15 @@ void comandoGoto(char *arg[], uint8_t n) {
     out.println(" (fai prima HOME)");
     return;
   }
-  if (pos < 0 || (col[c].corsa >= 0 && pos > col[c].corsa)) {
+  if (col[c].corsa < 0) {
+    out.print("ERR CORSA_NON_NOTA colonna ");
+    out.print((int)(c + 1));
+    out.print(" (manda CORSA ");
+    out.print((int)(c + 1));
+    out.println(" <passi>, dal config.yaml)");
+    return;
+  }
+  if (pos < 0 || pos > col[c].corsa) {
     out.print("ERR FUORI_CORSA colonna ");
     out.print((int)(c + 1));
     out.print(" (0..");
@@ -1108,40 +1172,21 @@ void comandoGoto(char *arg[], uint8_t n) {
   out.println((long)(vel + 0.5f));
 }
 
-void comandoHomeMisura(bool misura, char *arg[], uint8_t n) {
+void comandoHome(char *arg[], uint8_t n) {
   uint8_t maschera = TUTTE;
   if (n > 1 || (n == 1 && !leggiColonne(arg[0], maschera))) {
-    out.println(misura ? "ERR USO: MISURA [colonne]" : "ERR USO: HOME [colonne]");
+    out.println("ERR USO: HOME [colonne]");
     return;
   }
   if (!tutteFerme(maschera)) {
     return;
   }
-  if (misura) {
-    for (uint8_t c = 0; c < N_COLONNE; c++) {
-      if ((maschera & (1 << c)) && !col[c].homed) {
-        out.print("ERR NON_HOMED colonna ");
-        out.print((int)(c + 1));
-        out.println(" (fai prima HOME)");
-        return;
-      }
-      if ((maschera & (1 << c)) && premuto(col[c].fcMax)) {
-        out.print("ERR FC_MAX gia' premuto colonna ");
-        out.println((int)(c + 1));
-        return;
-      }
-    }
-  }
   for (uint8_t c = 0; c < N_COLONNE; c++) {
     if (maschera & (1 << c)) {
-      if (misura) {
-        avviaMisura(c);
-      } else {
-        avviaHome(c);
-      }
+      avviaHome(c);
     }
   }
-  out.print(misura ? "ACK MISURA c=" : "ACK HOME c=");
+  out.print("ACK HOME c=");
   stampaMaschera(maschera);
   out.println();
 }
@@ -1215,7 +1260,8 @@ void handleCommand(char *riga) {
     out.print(" colonne=");
     out.print((int)N_COLONNE);
     out.print(" margine=");
-    out.println(PASSI_MARGINE);
+    out.print(PASSI_MARGINE);
+    out.println(" finecorsa=MIN");
   } else if (strcmp(cmd, "STATUS") == 0) {
     stampaStato();
   } else if (strcmp(cmd, "FC") == 0) {
@@ -1240,8 +1286,10 @@ void handleCommand(char *riga) {
     comandoMove(strcmp(cmd, "PROVA") == 0, arg, na);
   } else if (strcmp(cmd, "GOTO") == 0) {
     comandoGoto(arg, na);
-  } else if (strcmp(cmd, "HOME") == 0 || strcmp(cmd, "MISURA") == 0) {
-    comandoHomeMisura(strcmp(cmd, "MISURA") == 0, arg, na);
+  } else if (strcmp(cmd, "HOME") == 0) {
+    comandoHome(arg, na);
+  } else if (strcmp(cmd, "MISURA") == 0) {
+    out.println("ERR MISURA non c'e' piu': senza finecorsa MAX la corsa si misura con pi/misura_corsa.py");
   } else if (strcmp(cmd, "DIAG") == 0) {
     comandoDiag();
   } else if (strcmp(cmd, "DFU") == 0) {
@@ -1262,7 +1310,6 @@ void aggiornaColonna(uint8_t c) {
   }
   AccelStepper &m = motore[c];
   bool fcMin = premuto(k.fcMin);
-  bool fcMax = premuto(k.fcMax);
 
   switch (k.stato) {
     case FERMO:
@@ -1276,8 +1323,12 @@ void aggiornaColonna(uint8_t c) {
           erroreColonna(c, "FC_MIN raggiunto");
           break;
         }
-        if (resto > 0 && fcMax) {
-          erroreColonna(c, "FC_MAX raggiunto");
+        // Andando verso MAX il MIN non puo' scattare: prima di HOME vuol dire verso
+        // del motore invertito, dopo HOME (verso gia' provato) filo staccato
+        if (resto > 0 && fcMin && !k.minAllaPartenza &&
+            m.currentPosition() - k.inizioFase > PASSI_GUARDIA_MIN) {
+          erroreColonna(c, k.homed ? "FC_MIN premuto andando verso MAX: filo del finecorsa staccato?"
+                                   : "FC_MIN premuto andando verso MAX: verso del motore invertito (INVERTI)?");
           break;
         }
       }
@@ -1295,10 +1346,6 @@ void aggiornaColonna(uint8_t c) {
     }
 
     case HOME_VELOCE:
-      if (fcMax && labs(m.currentPosition()) > PASSI_STACCO) {
-        erroreColonna(c, "FC_MAX durante HOME: verso invertito (INVERTI) o MAX scollegato?");
-        break;
-      }
       if (fcMin) {
         fermaSubito(c);
         k.inizioFase = m.currentPosition();
@@ -1307,7 +1354,8 @@ void aggiornaColonna(uint8_t c) {
         break;
       }
       if (m.distanceToGo() == 0) {
-        erroreColonna(c, "HOME: MIN non trovato");
+        erroreColonna(c, "HOME: MIN non trovato dove doveva essere: verso invertito (INVERTI), "
+                         "passi persi o finecorsa MIN guasto?");
         break;
       }
       m.run();
@@ -1316,7 +1364,8 @@ void aggiornaColonna(uint8_t c) {
     case HOME_STACCO:
       if (m.currentPosition() - k.inizioFase >= PASSI_STACCO) {
         if (fcMin) {
-          erroreColonna(c, "FC_MIN resta premuto: filo staccato o finecorsa bloccato?");
+          erroreColonna(c, "FC_MIN resta premuto: verso invertito (INVERTI), filo staccato "
+                           "o finecorsa bloccato?");
           break;
         }
         fermaSubito(c);
@@ -1350,61 +1399,6 @@ void aggiornaColonna(uint8_t c) {
         k.stato = FERMO;
         inizioEvento("HOME", c);
         out.println();
-        break;
-      }
-      m.runSpeed();
-      break;
-
-    case MISURA_VELOCE:
-      if (fcMin && m.currentPosition() - k.inizioFase > PASSI_STACCO) {
-        erroreColonna(c, "FC_MIN durante MISURA: verso invertito (INVERTI) o MIN scollegato?");
-        break;
-      }
-      if (fcMax) {
-        fermaSubito(c);
-        k.inizioFase = m.currentPosition();
-        velocitaCostante(c, -VEL_HOME_LENTA);
-        k.stato = MISURA_STACCO;
-        break;
-      }
-      if (m.distanceToGo() == 0) {
-        erroreColonna(c, "MISURA: MAX non trovato");
-        break;
-      }
-      m.run();
-      break;
-
-    case MISURA_STACCO:
-      if (k.inizioFase - m.currentPosition() >= PASSI_STACCO) {
-        if (fcMax) {
-          erroreColonna(c, "FC_MAX resta premuto: filo staccato o finecorsa bloccato?");
-          break;
-        }
-        fermaSubito(c);
-        k.inizioFase = m.currentPosition();
-        velocitaCostante(c, VEL_HOME_LENTA);
-        k.stato = MISURA_LENTA;
-        break;
-      }
-      m.runSpeed();
-      break;
-
-    case MISURA_LENTA:
-      if (fcMax) {
-        long trigger = m.currentPosition();
-        fermaSubito(c);
-        k.corsa = trigger - PASSI_MARGINE;   // stesso margine dello zero
-        k.stato = FERMO;
-        out.print("EV CORSA c=");
-        out.print((int)(c + 1));
-        out.print(" max_trigger=");
-        out.print(trigger);
-        out.print(" utile=");
-        out.println(k.corsa);
-        break;
-      }
-      if (m.currentPosition() - k.inizioFase > 3 * PASSI_STACCO) {
-        erroreColonna(c, "MISURA: MAX non ritrovato nel riavvicinamento");
         break;
       }
       m.runSpeed();
@@ -1515,12 +1509,11 @@ void setup() {
   for (uint8_t c = 0; c < N_COLONNE; c++) {
     Colonna &k = col[c];
     pinMode(PIN_COL[c].fcMin, INPUT_PULLUP);
-    pinMode(PIN_COL[c].fcMax, INPUT_PULLUP);
     k.fcMin = digitalPinToPinName(PIN_COL[c].fcMin);
-    k.fcMax = digitalPinToPinName(PIN_COL[c].fcMax);
     k.stato = FERMO;
     k.homed = false;
     k.senzaFinecorsa = false;
+    k.minAllaPartenza = false;
     k.dirInvertita = INVERTI_DIR[c];
     k.corsa = -1;
     k.inizioFase = 0;

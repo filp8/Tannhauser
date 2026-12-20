@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova della luce del pulsante su FAN4 (firmware octopus_colonne 2.x).
+"""Prova della luce del pulsante su FAN4 (firmware octopus_colonne 3.x).
 
 Il contatto del pulsante va al Pi (GPIO17 e GND), la sua luce alla Octopus
 (FAN4, jumper di tensione su 12V: il LED del pulsante funziona da 12 a 24 V).

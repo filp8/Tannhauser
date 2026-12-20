@@ -1,14 +1,18 @@
-"""Comunicazione con la BTT Octopus (firmware octopus_colonne 2.x) via USB seriale.
+"""Comunicazione con la BTT Octopus (firmware octopus_colonne 3.x) via USB seriale.
+
+Il firmware 3.x ha un solo finecorsa per colonna (MIN): il lato MAX e' protetto
+dalla corsa di ogni colonna, che sta nel config.yaml e va mandata alla Octopus
+con imposta_corse(). config.collega() apre la Octopus e lo fa da solo.
 
 Esempio:
-    from octopus import Octopus
+    import config
 
-    with Octopus() as oct:
+    oct, cfg = config.collega()             # apre la Octopus e manda le corse
+    with oct:
         print(oct.info())
         oct.home()                          # tutte le colonne insieme
-        max_trigger, utile = oct.misura(1)  # corsa della colonna 1
-        oct.home(1)
-        oct.goto(1, utile // 2, durata=8)   # a meta' corsa in 8 secondi
+        corsa = cfg["corse"][1]
+        oct.goto(1, corsa // 2, durata=8)   # colonna 1 a meta' corsa in 8 secondi
         print(oct.status()["pos"])          # posizioni delle 6 colonne
 
 Colonne: numeri da 1 a 6. Dove un metodo accetta "colonne" si puo' passare
@@ -18,7 +22,7 @@ Protocollo del firmware: righe di testo terminate da '\\n'.
   - a ogni comando corrisponde una riga di risposta: "OK ...", "ACK ..."
     (movimento partito), "ERR ..." (comando rifiutato) o il dato chiesto
   - quando un movimento finisce arriva un evento "EV ...":
-    EV FINE / EV HOME / EV CORSA (riuscito), EV STOP / EV ERR (interrotto)
+    EV FINE / EV HOME (riuscito), EV STOP / EV ERR (interrotto)
 Gli eventi sono raccolti da questa classe e restituiti da attendi_fine()
 ed eventi().
 
@@ -34,11 +38,13 @@ import time
 import serial
 
 PREFISSO_PORTA = "/dev/serial/by-id/usb-STMicroelectronics*"
-FIRMWARE = "octopus_colonne 2."
+FIRMWARE = "octopus_colonne 3."
 
 # Chiavi di STATUS con un valore per colonna
-CHIAVI_COLONNA = ("stato", "pos", "homed", "corsa", "fcmin", "fcmax", "en",
-                  "dirinv", "vel", "acc")
+CHIAVI_COLONNA = ("stato", "pos", "homed", "corsa", "fcmin", "en", "dirinv", "vel", "acc")
+
+# Porta della Octopus dove va il finecorsa MIN di ogni colonna (l'unico, dalla 3.0)
+PORTE_MIN = {1: "STOP_0", 2: "STOP_1", 3: "STOP_2", 4: "STOP_3", 5: "STOP_4", 6: "STOP_5"}
 
 
 class OctopusError(Exception):
@@ -67,8 +73,8 @@ def trova_porta():
 
 
 def leggi_evento(riga):
-    """'EV ERR c=3 pos=12 FC_MAX raggiunto' -> {'tipo': 'ERR', 'c': 3, 'pos': 12,
-    'testo': 'FC_MAX raggiunto'}"""
+    """'EV ERR c=3 pos=12 FC_MIN raggiunto' -> {'tipo': 'ERR', 'c': 3, 'pos': 12,
+    'testo': 'FC_MIN raggiunto'}"""
     parti = riga.split()
     evento = {"tipo": parti[1], "riga": riga}
     resto = []
@@ -94,7 +100,8 @@ class Octopus:
         self.log = log
         self.battito = battito
         self.n_colonne = 6
-        self.margine = 200          # passi tra il punto di scatto del MIN e lo zero
+        self.margine = 800          # passi tra il punto di scatto del MIN e lo zero
+        self._corse = {}            # corse mandate con imposta_corse(), rimandate da home()
         self._eventi = []            # eventi arrivati e non ancora consegnati
         self._pong_attesi = 0        # PING mandati dal battito
         self._ultimo_invio = 0.0
@@ -107,8 +114,9 @@ class Octopus:
             if not versione.startswith(FIRMWARE):
                 self.close()
                 raise OctopusError(
-                    f"Serve il firmware octopus_colonne 2.x, sulla scheda c'e': {versione!r}. "
-                    "Per octopus_colonna 1.x usa la versione precedente di octopus.py (git).")
+                    f"Serve il firmware octopus_colonne 3.x, sulla scheda c'e': {versione!r}. "
+                    "Per le versioni precedenti usa la loro octopus.py (git: 2.1 per la "
+                    "octopus_colonne con MIN e MAX).")
             for parte in versione.split():
                 if parte.startswith("colonne="):
                     self.n_colonne = int(parte[8:])
@@ -231,9 +239,8 @@ class Octopus:
     def eventi(self):
         """Eventi arrivati e non ancora consegnati da attendi_fine(); li toglie dalla lista.
 
-        Ogni evento e' un dizionario: {'tipo': 'FINE'|'HOME'|'CORSA'|'STOP'|'ERR',
-        'c': colonna, 'pos': ..., 'testo': ..., 'riga': riga originale}
-        (CORSA ha anche 'max_trigger' e 'utile').
+        Ogni evento e' un dizionario: {'tipo': 'FINE'|'HOME'|'STOP'|'ERR',
+        'c': colonna, 'pos': ..., 'testo': ..., 'riga': riga originale}.
         """
         self.attendi(0)
         arrivati, self._eventi = self._eventi, []
@@ -290,7 +297,7 @@ class Octopus:
         """Stato di tutto in un dizionario.
 
         Chiavi per colonna (liste di 6 valori, indice 0 = colonna 1): stato, pos,
-        homed, corsa, fcmin, fcmax, en, dirinv, vel, acc.
+        homed, corsa, fcmin, en, dirinv, vel, acc.
         Altre: led (lista dei 4 LED), puls, respiro, wd, uptime (s), reset.
         """
         riga = self.comando("STATUS", lambda r: r.startswith("STATUS "))
@@ -308,7 +315,7 @@ class Octopus:
         return stato
 
     def finecorsa(self):
-        """Stato dei 12 finecorsa: {'1min': 0, '1max': 0, ..., '6max': 0}.
+        """Stato dei 6 finecorsa MIN: {'1min': 0, '2min': 0, ..., '6min': 0}.
 
         1 = premuto o filo staccato (cablaggio NC).
         """
@@ -346,22 +353,35 @@ class Octopus:
         return {c: (v[c], a[c]) for c in v}
 
     def corsa(self, colonna=None, passi=None):
-        """Imposta la corsa utile di una colonna (dal config.yaml), o la legge.
+        """Imposta la corsa utile di una colonna, o le legge tutte.
 
-        Con la corsa nota il firmware rifiuta i GOTO oltre. -1 = non nota.
-        Restituisce {colonna: corsa}.
+        Il firmware rifiuta GOTO e MOVE oltre la corsa; senza corsa (-1) rifiuta
+        GOTO e limita MOVE verso MAX a 4 mm. Restituisce {colonna: corsa}.
         """
         if colonna is not None and passi is not None:
             riga = self.comando(f"CORSA {int(colonna)} {int(passi)}",
                                 lambda r: r.startswith("OK CORSA"))
+            self._corse[int(colonna)] = None if int(passi) < 0 else int(passi)
         else:
             riga = self.comando("CORSA", lambda r: r.startswith("OK CORSA"))
         return self._per_colonna(riga)
 
+    def imposta_corse(self, corse):
+        """Manda alla Octopus le corse del config.yaml: {colonna: passi o None}.
+
+        None = non misurata (la colonna puo' fare home() ma non goto()).
+        Le corse mandate (anche con corsa()) restano in memoria e home() le
+        rimanda: se la Octopus si e' riavviata (le perde), tornano prima
+        dell'homing. Restituisce {colonna: corsa} letto dalla Octopus.
+        """
+        for c, passi in sorted(corse.items()):
+            self.corsa(int(c), -1 if passi is None else int(passi))
+        return self.corsa()
+
     def inverti(self, colonne, valore=None):
         """Verso del motore: valore None lo inverte, 0/1 lo imposta. {colonna: dirinv}.
 
-        Se il verso cambia, la colonna va rifatta con home() e la corsa torna -1.
+        Se il verso cambia, la colonna va rifatta con home(). La corsa resta.
         """
         testo = f"INVERTI {self._spec(colonne)}" + ("" if valore is None else f" {int(valore)}")
         return self._per_colonna(self.comando(testo, lambda r: r.startswith("OK INVERTI")))
@@ -412,7 +432,11 @@ class Octopus:
 
     # -- movimenti ------------------------------------------------------------
     def move(self, colonna, passi, attendi=True, timeout=120.0):
-        """Movimento relativo (+ verso MAX). Restituisce la posizione finale."""
+        """Movimento relativo (+ verso MAX). Restituisce la posizione finale.
+
+        Verso MAX non oltre la corsa; se la colonna non e' homed o la corsa non
+        e' nota, al massimo 1600 passi (4 mm) per volta.
+        """
         fine = self._movimento(f"MOVE {int(colonna)} {int(passi)}", colonna, attendi, timeout)
         return fine[colonna]["pos"] if fine else None
 
@@ -422,7 +446,8 @@ class Octopus:
         return fine[colonna]["pos"] if fine else None
 
     def goto(self, colonna, posizione, durata=None, attendi=True, timeout=None):
-        """Va alla posizione assoluta (serve home()). Restituisce la posizione finale.
+        """Va alla posizione assoluta 0..corsa (serve home() e la corsa). Restituisce
+        la posizione finale.
 
         Con durata (secondi) il firmware sceglie la velocita' perche' il movimento
         duri quel tempo, con l'accelerazione della colonna; se non ci sta solleva
@@ -437,25 +462,22 @@ class Octopus:
         return fine[colonna]["pos"] if fine else None
 
     def home(self, colonne=None, attendi=True, timeout=180.0):
-        """Ricerca dello zero sul MIN (None = tutte le colonne insieme)."""
+        """Ricerca dello zero sul MIN (None = tutte le colonne insieme).
+
+        Prima rimanda le corse gia' mandate (imposta_corse(), corsa()), se ci sono.
+        """
+        if self._corse:
+            for c, passi in sorted(self._corse.items()):
+                self.corsa(int(c), -1 if passi is None else int(passi))
         self._movimento(f"HOME {self._spec(colonne)}", colonne, attendi, timeout)
-
-    def misura(self, colonna, timeout=300.0):
-        """Dopo home(): va verso MAX e misura la corsa. Restituisce (max_trigger, utile)."""
-        return self.misura_tutte(colonna, timeout)[colonna]
-
-    def misura_tutte(self, colonne=None, timeout=300.0):
-        """Misura insieme piu' colonne. Restituisce {colonna: (max_trigger, utile)}."""
-        fine = self._movimento(f"MISURA {self._spec(colonne)}", colonne, True, timeout)
-        return {c: (e["max_trigger"], e["utile"]) for c, e in fine.items()}
 
     def verifica_zero(self, colonna, avvicinamento=None, oltre=100, pausa=0.01, timeout=60.0):
         """Controllo dei passi persi: da pos 0 va verso MIN finche' scatta.
 
-        Il MIN deve scattare intorno a pos=-margine (800 passi dalla 2.1, letto
-        da INFO). Arriva veloce fino a -avvicinamento (di base margine - 50),
-        poi prosegue un passo
-        alla volta, cosi' la misura non dipende dalla velocita'. Restituisce
+        Il MIN deve scattare intorno a pos=-margine (800 passi, letto da INFO).
+        Arriva veloce fino a -avvicinamento (di base margine - 50), poi
+        prosegue un passo alla volta, cosi' la misura non dipende dalla
+        velocita'. Restituisce
         la prima posizione in cui il MIN risulta premuto. Dopo questa prova
         serve un nuovo home().
         """

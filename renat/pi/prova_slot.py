@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collaudo di uno slot driver con il motore della colonna 1 (firmware octopus_colonne 2.x).
+"""Collaudo di uno slot driver con il motore della colonna 1 (firmware octopus_colonne 3.x).
 
 Fase 5 del tutorial dei driver: il motore della colonna 1 resta montato sulla
 sua meccanica, si sposta solo il suo connettore nello slot da provare.
@@ -12,8 +12,8 @@ Uso:
     python3 prova_slot.py --colonna 3          # slot MOTOR2 (connettore MOTOR2_1)
     python3 prova_slot.py --colonna 4 --giri 2 # due giri avanti e due indietro
 
-Prima, con il motore ancora su MOTOR0:
-    python3 -c "from octopus import Octopus; o = Octopus(); o.home(1); o.goto(1, 20000)"
+Prima, con il motore ancora su MOTOR0 (la corsa della colonna 1 viene dal config.yaml):
+    python3 -c "import config; o, _ = config.collega(); o.home(1); o.goto(1, 19000)"
 Poi 24 V spenti, connettore nello slot da provare, 24 V accesi, questo script.
 """
 

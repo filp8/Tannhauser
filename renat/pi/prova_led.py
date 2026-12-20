@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova dei LED eagle eye della scenografia sulla Octopus (firmware octopus_colonne 2.x).
+"""Prova dei LED eagle eye della scenografia sulla Octopus (firmware octopus_colonne 3.x).
 
 LED 1..4 = uscite FAN0..FAN3, jumper di tensione su 12V.
 

@@ -1,0 +1,25 @@
+# Configurazione delle colonne, letta da config.py (e dagli script del Pi).
+# Si puo' modificare a mano: quello che segue un # e' un commento.
+# Gli script cambiano solo le righe delle loro voci e lasciano il resto com'e'.
+
+# Porta della Octopus: null = la cerca da sola in /dev/serial/by-id/
+porta: null
+
+# Corsa utile di ogni colonna, in passi (400 passi = 1 mm con la vite da 4 mm).
+# GOTO va da 0 (lo zero di HOME, 2 mm dopo lo scatto del MIN) fino a qui:
+# senza finecorsa MAX e' questo valore che tiene il carrello lontano dalla
+# battuta in alto. La misura e la scrive pi/misura_corsa.py.
+# null = non ancora misurata: la colonna puo' fare HOME ma non GOTO.
+# Va rimisurata se si sposta il finecorsa MIN o si cambia la meccanica.
+corse:
+  1: 37682    # misurata con la 2.1: 2 mm prima dello scatto del vecchio MAX (38482)
+  2: null
+  3: null
+  4: null
+  5: null
+  6: null
+
+# Colonne con il verso del motore invertito, per esempio [2, 5].
+# Lo scrive misura_corsa.py se il motore gira al contrario. In alternativa,
+# a 24 V spenti, si possono scambiare i due fili di una bobina del motore.
+inverti: []

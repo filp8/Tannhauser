@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova di velocita' di una colonna (firmware octopus_colonne 2.x).
+"""Prova di velocita' di una colonna (firmware octopus_colonne 3.x).
 
 Uso:
     python3 prova_velocita.py                          # colonna 1, 1600 ... 8000 passi/s
@@ -8,7 +8,8 @@ Uso:
     python3 prova_velocita.py --vite 4                 # passo vite in mm: mostra anche mm e mm/s
 
 Per ogni velocita' la colonna fa la corsa intera avanti e indietro
-(cronometrata), poi si controlla dove scatta il finecorsa MIN: se lo scarto
+(cronometrata; la corsa viene dal config.yaml, vedi misura_corsa.py), poi si
+controlla dove scatta il finecorsa MIN: se lo scarto
 cresce di decine di passi, a quella velocita' il motore perde passi.
 L'accelerazione e' scelta per arrivare a velocita' piena in --rampa secondi.
 La prova si ferma alla prima velocita' che perde passi.
@@ -21,7 +22,8 @@ Ctrl+C ferma il motore e termina.
 import argparse
 import time
 
-from octopus import Octopus, OctopusError
+import config
+from octopus import OctopusError
 
 PASSI_GIRO = 1600     # 1/8 di micropasso
 SOGLIA_PERSI = 40     # scarto (passi) oltre il quale consideriamo passi persi;
@@ -52,15 +54,22 @@ def main():
     velocita = [int(v) for v in args.velocita.split(",")]
     c = args.colonna
 
-    with Octopus(log=args.log) as oct:
+    try:
+        oct, cfg = config.collega(log=args.log)
+    except (config.ErroreConfig, OctopusError) as e:
+        raise SystemExit(f"ERRORE: {e}")
+    with oct:
         print(oct.info())
+        utile = cfg["corse"][c]
+        if utile is None:
+            print(f"La corsa della colonna {c} non e' nel config.yaml: misurala prima con\n"
+                  f"    python3 misura_corsa.py --colonna {c}")
+            raise SystemExit(1)
         vel0, acc0 = oct.velocita()[c]
 
         superate = []
         try:
-            print(f"Colonna {c}: homing e misura della corsa...")
-            oct.home(c)
-            _, utile = oct.misura(c)
+            print(f"Colonna {c}: homing...")
             oct.home(c)
             giri = utile / PASSI_GIRO
             testo = f"  corsa utile {utile} passi = {giri:.1f} giri di vite"

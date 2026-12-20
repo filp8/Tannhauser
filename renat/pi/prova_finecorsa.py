@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prova dei 12 finecorsa (firmware octopus_colonna 1.6 o octopus_colonne 2.x).
+"""Prova dei 6 finecorsa MIN (firmware octopus_colonne 3.x, un finecorsa per colonna).
 
 Uso:
     python3 prova_finecorsa.py                 # prova guidata: premi i finecorsa uno alla volta
@@ -15,16 +15,9 @@ senza toccare niente; se compaiono cambiamenti da soli, c'e' un disturbo sui fil
 import argparse
 import time
 
-from octopus import Octopus
+from octopus import PORTE_MIN, Octopus
 
-PORTE = {
-    "1min": "STOP_0", "1max": "STOP_6",
-    "2min": "STOP_1", "2max": "STOP_7",
-    "3min": "STOP_2", "3max": "EXP1 pin 3",
-    "4min": "STOP_3", "4max": "EXP1 pin 4",
-    "5min": "STOP_4", "5max": "EXP1 pin 5",
-    "6min": "STOP_5", "6max": "EXP1 pin 6",
-}
+PORTE = {f"{c}min": porta for c, porta in PORTE_MIN.items()}
 
 
 def nome(chiave):
@@ -34,7 +27,7 @@ def nome(chiave):
 def stampa_stato(stato, chiavi):
     for k in chiavi:
         testo = "PREMUTO o non collegato" if stato[k] else "libero"
-        print(f"  {nome(k):34s} {testo}")
+        print(f"  {nome(k):28s} {testo}")
 
 
 def attendi(oct, condizione, timeout):
@@ -85,7 +78,7 @@ def prova_guidata(oct, chiavi, timeout):
 
     print("\nRiepilogo:")
     for k in chiavi:
-        print(f"  {nome(k):34s} {esiti[k]}")
+        print(f"  {nome(k):28s} {esiti[k]}")
     buoni = sum(1 for v in esiti.values() if v == "ok")
     print(f"\n{buoni} su {len(chiavi)} finecorsa a posto.")
 
@@ -101,7 +94,7 @@ def monitor(oct, chiavi):
         for k in chiavi:
             if nuovo[k] != stato[k]:
                 testo = "PREMUTO" if nuovo[k] else "libero"
-                print(f"  {time.monotonic() - t0:8.2f} s  {nome(k):34s} {testo}")
+                print(f"  {time.monotonic() - t0:8.2f} s  {nome(k):28s} {testo}")
         stato = nuovo
         time.sleep(0.02)
 
@@ -115,7 +108,7 @@ def main():
                         help="secondi di attesa per ogni finecorsa")
     args = parser.parse_args()
     colonne = [int(c) for c in args.colonne.split(",")]
-    chiavi = [f"{c}{lato}" for c in colonne for lato in ("min", "max")]
+    chiavi = [f"{c}min" for c in colonne]
 
     with Octopus() as oct:
         print(oct.info())
