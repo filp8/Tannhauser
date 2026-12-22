@@ -12,12 +12,12 @@ porta: null
 # null = non ancora misurata: la colonna puo' fare HOME ma non GOTO.
 # Va rimisurata se si sposta il finecorsa MIN o si cambia la meccanica.
 corse:
-  1: 37682    # misurata con la 2.1: 2 mm prima dello scatto del vecchio MAX (38482)
-  2: null
-  3: null
-  4: null
-  5: null
-  6: null
+  1: 58800    # misurata il 2026-12-22 con misura_corsa.py
+  2: 58400    # misurata il 2026-12-22 con misura_corsa.py
+  3: 59200    # misurata il 2026-12-22 con misura_corsa.py
+  4: 59200    # misurata il 2026-12-22 con misura_corsa.py
+  5: 79200    # misurata il 2026-12-22 con misura_corsa.py
+  6: 78800    # misurata il 2026-12-22 con misura_corsa.py
 
 # Colonne con il verso del motore invertito, per esempio [2, 5].
 # Lo scrive misura_corsa.py se il motore gira al contrario. In alternativa,
