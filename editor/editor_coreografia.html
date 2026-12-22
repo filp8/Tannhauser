@@ -1,0 +1,1569 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Editor della coreografia del plastico Tannhauser.
+     Aprilo con un doppio clic: gira nel browser del PC, non sul Raspberry Pi.
+     Serve internet solo per i caratteri e per la libreria js-yaml (apertura dei file). -->
+</head>
+<body>
+<title>Editor coreografia Tannhäuser</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=Bodoni+Moda:opsz,wght@6..96,600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Console di regia: schermo e plastico in alto, la partitura (linea del tempo) al centro,
+   evento selezionato, elenco con controlli e file YAML in basso. */
+:root {
+  --bg: #f4f3f3;
+  --surface: #ffffff;
+  --surface-2: #efeded;
+  --lane-alt: #f8f7f7;
+  --ink: #1d1a1b;
+  --ink-2: #575153;
+  --muted: #847d7f;
+  --line: #e3dfdf;
+  --line-strong: #c8c1c2;
+  --accent: #9b1c31;
+  --accent-ink: #ffffff;
+  --accent-soft: #f5e1e5;
+  --screen: #0e0c0d;
+  --lamp: #e09a00;
+  --c1: #2a78d6; --c2: #eb6834; --c3: #1baf7a; --c4: #6250d6; --c5: #e87ba4; --c6: #008300;
+  --crit: #d03b3b;
+  --warn: #d99200;
+  --good: #0a8a0a;
+  --f-display: "Bodoni Moda", "Bodoni 72", Didot, Georgia, serif;
+  --f-ui: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121011; --surface: #1b1819; --surface-2: #252123; --lane-alt: #1f1c1d;
+    --ink: #f1eded; --ink-2: #c3bbbd; --muted: #8e8688; --line: #2e292b; --line-strong: #463f42;
+    --accent: #e8687c; --accent-ink: #1b0d10; --accent-soft: #3a1d23;
+    --screen: #050404; --lamp: #f0b429;
+    --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #9085e9; --c5: #d55181; --c6: #008300;
+    --crit: #e66767; --warn: #fab219; --good: #0ca30c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121011; --surface: #1b1819; --surface-2: #252123; --lane-alt: #1f1c1d;
+  --ink: #f1eded; --ink-2: #c3bbbd; --muted: #8e8688; --line: #2e292b; --line-strong: #463f42;
+  --accent: #e8687c; --accent-ink: #1b0d10; --accent-soft: #3a1d23;
+  --screen: #050404; --lamp: #f0b429;
+  --c1: #3987e5; --c2: #d95926; --c3: #199e70; --c4: #9085e9; --c5: #d55181; --c6: #008300;
+  --crit: #e66767; --warn: #fab219; --good: #0ca30c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  background: var(--bg); color: var(--ink);
+  font: 14px/1.45 var(--f-ui);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 40px;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--bg); }
+button, input, select, textarea { font: inherit; color: inherit; }
+code, .mono { font-family: var(--f-mono); font-size: 0.92em; }
+
+/* barra in alto */
+.barra {
+  position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20;
+  background: var(--bg); border-bottom: 1px solid var(--line);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding-block: 12px;
+}
+.marchio { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.marchio .opera { font: 600 27px/1 var(--f-display); letter-spacing: 0.01em; }
+.marchio .ruolo { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.11em; color: var(--ink-2); }
+.nome-show { color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 28ch; }
+.azioni { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  font: 500 13px/1 var(--f-ui); padding: 8px 12px; border-radius: 6px;
+  border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer;
+  white-space: nowrap;
+}
+.btn:hover { background: var(--surface-2); }
+.btn:focus-visible, .chip:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, tr[tabindex]:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.btn[disabled] { opacity: 0.4; cursor: default; background: var(--surface); }
+.btn.primario { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primario:hover { filter: brightness(1.08); background: var(--accent); }
+.btn.pericolo { border-color: var(--crit); color: var(--crit); }
+.btn.mini { padding: 5px 8px; font-size: 12px; }
+.btn.icona { padding: 7px; }
+.btn svg { width: 16px; height: 16px; flex: none; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid var(--line-strong); background: var(--surface); font-size: 12.5px; font-weight: 500; cursor: pointer;
+}
+.chip svg { width: 15px; height: 15px; }
+.chip.ok svg { color: var(--good); }
+.chip.err { border-color: var(--crit); }
+.chip.err svg { color: var(--crit); }
+.chip.warn svg { color: var(--warn); }
+
+main { display: grid; gap: 16px; padding-top: 16px; }
+.palco { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.basso { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.colonna-pannelli { display: grid; gap: 16px; min-width: 0; }
+@media (max-width: 1100px) { .basso { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .basso > :last-child { grid-column: 1 / -1; } }
+@media (max-width: 820px) { .palco, .basso { grid-template-columns: minmax(0, 1fr); } .barra { position: static; } }
+
+.pannello { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.pannello > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.pannello h2 { margin: 0; font: 600 11.5px/1.2 var(--f-ui); text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-2); }
+.pannello .sub { font-size: 12.5px; color: var(--muted); }
+.pannello .destra { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.corpo { padding: 12px 14px; }
+
+/* schermo */
+.schermo { position: relative; aspect-ratio: 16 / 9; max-width: 100%; background: var(--screen); overflow: hidden; }
+.schermo video, .schermo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: var(--screen); }
+.schermo-vuoto { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: 4px; color: #c9c2c3; padding: 16px; }
+.schermo-vuoto p { margin: 0; }
+.schermo-vuoto .grande { font: 600 20px/1.2 var(--f-display); color: #f1eded; }
+.schermo-vuoto .piccolo { font-size: 12.5px; color: #9d9597; max-width: 46ch; }
+.schermo.sopra { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.trasporto { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.trasporto .tempo { font: 500 15px/1 var(--f-mono); font-variant-numeric: tabular-nums; margin-left: 8px; }
+.trasporto .tot { color: var(--muted); font: 13px/1 var(--f-mono); }
+.aiuto { padding: 0 14px 12px; font-size: 12.5px; color: var(--ink-2); }
+.aiuto summary { cursor: pointer; color: var(--ink-2); }
+.aiuto pre { white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 8px 10px; border-radius: 6px; margin: 8px 0 0; }
+
+/* plastico */
+#plastico-svg { display: block; width: 100%; height: auto; }
+.rotaia { stroke: var(--line-strong); stroke-width: 5; stroke-linecap: round; }
+.fermo { stroke: var(--ink-2); stroke-width: 2; }
+.carrello { fill: var(--col); stroke: var(--surface); stroke-width: 2; }
+.pl-label { fill: var(--ink); font: 600 12.5px var(--f-ui); }
+.pl-val { fill: var(--ink-2); font: 12px var(--f-mono); }
+.lampada { fill: var(--surface-2); stroke: var(--line-strong); stroke-width: 1.5; }
+.nucleo { fill: var(--lamp); }
+.pl-nota { fill: var(--muted); font: 11px var(--f-ui); }
+
+/* partitura */
+.suggerimento { font-size: 12.5px; color: var(--muted); }
+.partitura-griglia { display: grid; grid-template-columns: 104px minmax(0, 1fr); }
+.etichette { border-right: 1px solid var(--line); }
+.etichette > div { display: flex; flex-direction: column; justify-content: center; padding: 0 10px; border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 600; line-height: 1.15; }
+.etichette > div small { font: 400 11px var(--f-mono); color: var(--muted); }
+.etichette .cella-tempo, .etichette .cella-note { font-weight: 500; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.08em; }
+.etichette .cella-tempo { background: var(--surface-2); }
+.etichette .cella-dispari { background: var(--surface); }
+.etichette .cella-pari { background: var(--lane-alt); }
+.campione { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--col); margin-right: 6px; vertical-align: -1px; }
+.campione.lampada-c { border-radius: 50%; background: var(--lamp); }
+.scorri { overflow-x: auto; overflow-y: hidden; }
+#partitura-svg { display: block; user-select: none; -webkit-user-select: none; }
+.corsia.dispari { fill: var(--surface); }
+.corsia.pari { fill: var(--lane-alt); }
+.sep { stroke: var(--line); }
+.griglia { stroke: var(--line); stroke-dasharray: 2 4; }
+.tacca { stroke: var(--line-strong); }
+.tacca-testo { fill: var(--muted); font: 11px var(--f-mono); }
+.righello { fill: var(--surface-2); cursor: col-resize; }
+.fine-video { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.curva { fill: none; stroke: var(--col); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.area-luce { fill: var(--lamp); fill-opacity: 0.18; stroke: var(--lamp); stroke-width: 1.5; pointer-events: none; }
+.ev { cursor: grab; }
+.ev:active { cursor: grabbing; }
+.ev .corpo-ev { fill: var(--col); fill-opacity: 0.13; stroke: var(--col); stroke-width: 1; }
+.ev.sel .corpo-ev { fill-opacity: 0.28; stroke: var(--ink); stroke-width: 2; }
+.ev.err .corpo-ev { stroke: var(--crit); stroke-width: 1.5; stroke-dasharray: 4 3; }
+.ev.err.sel .corpo-ev { stroke-width: 2.5; }
+.ev .etich { fill: var(--ink); font: 500 11px var(--f-mono); pointer-events: none; paint-order: stroke; stroke: var(--surface); stroke-width: 3px; stroke-linejoin: round; }
+.ev .segno-err { fill: var(--crit); pointer-events: none; }
+.ev .segno-err-t { fill: #ffffff; font: 700 10px var(--f-ui); pointer-events: none; }
+.ev .maniglia { fill: transparent; cursor: ew-resize; }
+.ev .maniglia:hover, .ev.sel .maniglia { fill: var(--col); fill-opacity: 0.35; }
+.legame { stroke: var(--ink-2); stroke-width: 1.5; stroke-dasharray: 2 3; pointer-events: none; }
+.nota-segno { fill: var(--accent); }
+.nota-testo { fill: var(--ink-2); font: italic 11.5px var(--f-ui); pointer-events: none; }
+.testina line { stroke: var(--accent); stroke-width: 2; pointer-events: none; }
+.testina path { fill: var(--accent); pointer-events: none; }
+
+/* evento selezionato */
+.vuoto { color: var(--ink-2); margin: 0; }
+.tipo-ev { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 10px; }
+.modulo { display: grid; gap: 10px; }
+.riga { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 8px; }
+.riga > label, .riga > .lab { font-size: 12.5px; color: var(--ink-2); }
+.controlli { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.controlli .unita { color: var(--muted); font-size: 12.5px; }
+input[type="number"], input[type="text"], select, textarea {
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: 5px; padding: 6px 8px; min-width: 0;
+}
+input[type="number"] { width: 7.5em; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+input[type="text"] { width: 100%; }
+input[type="range"] { flex: 1 1 120px; min-width: 0; accent-color: var(--accent); }
+.griglia-colonne { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.griglia-colonne label { display: grid; gap: 3px; font-size: 12px; color: var(--ink-2); }
+.griglia-colonne input { width: 100%; }
+.calcoli { font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 6px; padding: 8px 10px; font-variant-numeric: tabular-nums; }
+.calcoli table { border-collapse: collapse; width: 100%; }
+.calcoli td { padding: 2px 6px 2px 0; }
+.problemi-ev { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.problemi-ev li, .lista-problemi li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; }
+.problemi-ev svg, .lista-problemi svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+.s-err svg { color: var(--crit); }
+.s-warn svg { color: var(--warn); }
+.s-ok svg { color: var(--good); }
+.azioni-ev { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+
+/* elenco */
+.avviso-esempio { margin: 0; padding: 9px 14px; font-size: 12.5px; color: var(--ink-2); background: var(--accent-soft); border-bottom: 1px solid var(--line); }
+.elenco-box { max-height: 330px; overflow: auto; }
+table.elenco { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.elenco th { position: sticky; top: 0; white-space: nowrap; background: var(--surface); text-align: left; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); padding: 7px 8px; border-bottom: 1px solid var(--line); }
+table.elenco td { padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.elenco tr[data-id] { cursor: pointer; }
+table.elenco tr[data-id]:hover td { background: var(--surface-2); }
+table.elenco tr.sel td { background: var(--accent-soft); }
+table.elenco .num { color: var(--muted); font-family: var(--f-mono); width: 2.5em; }
+table.elenco .tc { font-family: var(--f-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+table.elenco .det { color: var(--ink-2); font-family: var(--f-mono); font-size: 12px; white-space: nowrap; }
+table.elenco .st svg { width: 16px; height: 16px; }
+table.elenco .st.err svg { color: var(--crit); }
+table.elenco .st.warn svg { color: var(--warn); }
+table.elenco .st.ok svg { color: var(--good); }
+table.elenco .nota-r { display: block; color: var(--ink-2); font-style: italic; font-size: 12px; }
+.lista-problemi { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.lista-problemi button { all: unset; display: flex; gap: 8px; align-items: flex-start; width: 100%; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+.lista-problemi button:hover { background: var(--surface-2); }
+.lista-problemi button:focus-visible { outline: 2px solid var(--accent); }
+.lista-problemi .dove { font-family: var(--f-mono); font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* spettacolo e YAML */
+.sezione-t { margin: 4px 0 0; font: 600 11px/1.2 var(--f-ui); text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); }
+.yaml-out { margin: 0; max-height: 360px; overflow: auto; background: var(--surface-2); padding: 10px 12px; font: 12px/1.5 var(--f-mono); white-space: pre; border-top: 1px solid var(--line); }
+.incolla { display: grid; gap: 8px; padding: 12px 14px; border-top: 1px solid var(--line); }
+.incolla textarea { width: 100%; min-height: 160px; font: 12px/1.45 var(--f-mono); }
+.nota-file { font-size: 12.5px; color: var(--ink-2); margin: 0; padding: 10px 14px 0; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 40;
+  max-width: min(640px, calc(100vw - 32px)); padding: 10px 14px; border-radius: 8px;
+  background: var(--ink); color: var(--bg); font-size: 13px; line-height: 1.4;
+}
+.toast.err { background: var(--crit); color: #ffffff; }
+@media (prefers-reduced-motion: no-preference) { .toast { transition: opacity 0.2s; } }
+</style>
+
+<div class="barra">
+  <div class="marchio"><span class="opera">Tannhäuser</span><span class="ruolo">Editor della coreografia</span></div>
+  <span class="nome-show" id="nome-show"></span>
+  <div class="azioni">
+    <button class="chip" id="chip-stato" type="button" title="Vai ai controlli"></button>
+    <button class="btn" id="btn-nuovo" type="button">Nuovo</button>
+    <button class="btn" id="btn-apri" type="button">Apri file…</button>
+    <input type="file" id="file-yaml" accept=".yaml,.yml,.txt,text/plain" hidden>
+    <button class="btn icona" id="btn-annulla" type="button" title="Annulla (Ctrl+Z)" aria-label="Annulla"></button>
+    <button class="btn icona" id="btn-ripeti" type="button" title="Ripeti (Ctrl+Maiusc+Z)" aria-label="Ripeti"></button>
+    <button class="btn primario" id="btn-salva" type="button">Salva file</button>
+  </div>
+</div>
+
+<main>
+  <div class="palco">
+    <section class="pannello" aria-labelledby="t-schermo">
+      <header>
+        <h2 id="t-schermo">Schermo</h2>
+        <span class="sub" id="video-nome">nessun video caricato</span>
+        <div class="destra">
+          <button class="btn mini" id="btn-video" type="button">Carica video…</button>
+          <input type="file" id="file-video" accept="video/*" hidden>
+        </div>
+      </header>
+      <div class="schermo" id="schermo">
+        <img id="img-attesa" alt="Immagine di attesa" hidden>
+        <video id="video" playsinline preload="metadata" hidden></video>
+        <div class="schermo-vuoto" id="schermo-vuoto">
+          <p class="grande">Trascina qui il video dello spettacolo</p>
+          <p class="piccolo">Serve solo a lavorare a tempo: il video resta sul tuo computer. Senza video la partitura scorre lo stesso.</p>
+        </div>
+      </div>
+      <div class="trasporto">
+        <button class="btn icona" id="tr-inizio" type="button" title="Inizio (Home)" aria-label="Torna all'inizio"></button>
+        <button class="btn mini" id="tr-m1" type="button" title="Indietro di 1 s (Maiusc+←)">−1 s</button>
+        <button class="btn mini" id="tr-m01" type="button" title="Indietro di 0,1 s (←)">−0,1</button>
+        <button class="btn icona primario" id="tr-play" type="button" title="Riproduci / pausa (Spazio)" aria-label="Riproduci"></button>
+        <button class="btn mini" id="tr-p01" type="button" title="Avanti di 0,1 s (→)">+0,1</button>
+        <button class="btn mini" id="tr-p1" type="button" title="Avanti di 1 s (Maiusc+→)">+1 s</button>
+        <span class="tempo" id="tempo" aria-live="off">0:00.0</span>
+        <span class="tot" id="durata-tot"></span>
+        <div class="destra" style="margin-left:auto">
+          <button class="btn icona" id="tr-audio" type="button" title="Audio" aria-label="Audio acceso"></button>
+        </div>
+      </div>
+      <details class="aiuto">
+        <summary>Il video resta nero o non si apre?</summary>
+        <p>Molti browser non riproducono l'HEVC. Per l'editor basta una copia H.264 della stessa durata, creata sul PC con:</p>
+        <pre>ffmpeg -i atto1.mp4 -c:v libx264 -crf 23 -preset veryfast -c:a aac anteprima.mp4</pre>
+        <p>Se il video non si apre nemmeno così, usa l'editor salvato come file sul PC (<code>editor/editor_coreografia.html</code>).</p>
+      </details>
+    </section>
+
+    <section class="pannello" aria-labelledby="t-plastico">
+      <header>
+        <h2 id="t-plastico">Plastico</h2>
+        <span class="sub" id="plastico-tempo">al cursore</span>
+      </header>
+      <div class="corpo">
+        <svg id="plastico-svg" role="img" aria-label="Anteprima di colonne e luci al tempo del cursore"></svg>
+      </div>
+    </section>
+  </div>
+
+  <section class="pannello" aria-labelledby="t-partitura">
+    <header>
+      <h2 id="t-partitura">Partitura</h2>
+      <span class="suggerimento">Doppio clic su una corsia: nuovo evento · trascina un evento per spostarlo, il bordo destro per la durata · clic sul righello: sposta il cursore</span>
+      <div class="destra">
+        <button class="btn mini" id="add-colonna" type="button">+ Colonna</button>
+        <button class="btn mini" id="add-colonne" type="button">+ Tutte</button>
+        <button class="btn mini" id="add-luce" type="button">+ Luce</button>
+        <span style="width:8px"></span>
+        <button class="btn mini" id="zoom-meno" type="button" title="Riduci (Ctrl+rotella)" aria-label="Riduci">−</button>
+        <button class="btn mini" id="zoom-adatta" type="button">Adatta</button>
+        <button class="btn mini" id="zoom-piu" type="button" title="Ingrandisci (Ctrl+rotella)" aria-label="Ingrandisci">+</button>
+      </div>
+    </header>
+    <div class="partitura-griglia">
+      <div class="etichette" id="etichette"></div>
+      <div class="scorri" id="partitura-scroll">
+        <svg id="partitura-svg" xmlns="http://www.w3.org/2000/svg">
+          <g id="p-contenuto"></g>
+          <g id="p-testina" class="testina"><line x1="0" x2="0" y1="0" y2="10"></line><path d="M -6 0 L 6 0 L 0 8 Z"></path></g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <div class="basso">
+    <div class="colonna-pannelli">
+      <section class="pannello" aria-labelledby="evento-titolo">
+        <header><h2 id="evento-titolo">Evento</h2><span class="sub" id="evento-sub"></span></header>
+        <div class="corpo" id="evento-corpo"></div>
+      </section>
+      <section class="pannello" aria-labelledby="t-controlli" id="pannello-controlli">
+        <header><h2 id="t-controlli">Controlli</h2><span class="sub">le stesse regole che usa il Pi</span></header>
+        <div class="corpo"><ul class="lista-problemi" id="lista-problemi"></ul></div>
+      </section>
+    </div>
+
+    <div class="colonna-pannelli">
+      <section class="pannello" aria-labelledby="t-eventi">
+        <header><h2 id="t-eventi">Eventi</h2><span class="sub" id="eventi-conta"></span></header>
+        <p class="avviso-esempio" id="avviso-esempio" hidden>Questo è lo spettacolo di esempio della specifica: modificalo, oppure premi <b>Nuovo</b> per partire da zero.</p>
+        <div class="elenco-box">
+          <table class="elenco" id="elenco">
+            <thead><tr><th>#</th><th>Tempo</th><th>Evento</th><th>Durata · velocità</th><th><span class="sr">Stato</span></th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="colonna-pannelli">
+      <section class="pannello" aria-labelledby="t-spettacolo">
+        <header><h2 id="t-spettacolo">Spettacolo e plastico</h2></header>
+        <div class="corpo modulo" id="spettacolo">
+          <div class="riga"><label for="set-nome">Nome</label><input type="text" id="set-nome" autocomplete="off"></div>
+          <div class="riga"><label for="set-video">Video</label>
+            <div class="controlli"><input type="text" id="set-video" autocomplete="off" spellcheck="false"><button class="btn mini" id="set-video-usa" type="button" hidden>Usa il nome del video caricato</button></div>
+          </div>
+          <div class="riga"><label for="set-img">Attesa</label>
+            <div class="controlli"><input type="text" id="set-img" autocomplete="off" spellcheck="false"><button class="btn mini" id="btn-img" type="button">Mostra immagine…</button><input type="file" id="file-img" accept="image/*" hidden></div>
+          </div>
+          <p class="sezione-t">Corsa delle colonne (mm)</p>
+          <div class="griglia-colonne" id="set-corse"></div>
+          <div class="riga"><label for="set-vmax">Velocità max</label><div class="controlli"><input type="number" id="set-vmax" min="1" max="50" step="0.5"><span class="unita">mm/s, come in <code>config.yaml</code></span></div></div>
+          <p class="sezione-t">Riposo: colonne (%)</p>
+          <div class="griglia-colonne" id="set-rip-col"></div>
+          <p class="sezione-t">Riposo: luci (0–1000)</p>
+          <div class="griglia-colonne" id="set-rip-luci"></div>
+        </div>
+      </section>
+
+      <section class="pannello" aria-labelledby="t-yaml">
+        <header>
+          <h2 id="t-yaml">File YAML</h2>
+          <div class="destra">
+            <button class="btn mini" id="btn-copia" type="button">Copia</button>
+            <button class="btn mini" id="btn-incolla" type="button">Incolla testo…</button>
+          </div>
+        </header>
+        <p class="nota-file" id="nota-file">Salva file crea <code>spettacolo.yaml</code>: copialo sulla chiavetta USB insieme alla cartella <code>media/</code>.</p>
+        <div class="incolla" id="incolla" hidden>
+          <label for="yaml-in" class="sub">Incolla qui un file YAML e premi Apri questo testo.</label>
+          <textarea id="yaml-in" spellcheck="false"></textarea>
+          <div class="controlli"><button class="btn mini primario" id="btn-incolla-ok" type="button">Apri questo testo</button><button class="btn mini" id="btn-incolla-chiudi" type="button">Chiudi</button></div>
+        </div>
+        <pre class="yaml-out" id="yaml-out" tabindex="0" aria-label="Testo del file spettacolo.yaml"></pre>
+      </section>
+    </div>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+<style>.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }</style>
+
+<script src="https://cdn.jsdelivr.net/npm/js-yaml@4.1.0/dist/js-yaml.min.js"></script>
+<script>
+(() => {
+'use strict';
+
+/* ------------------------------------------------------------------ costanti */
+const NC = 6, NL = 4;                  // 6 colonne, 4 LED della scenografia (FAN0..FAN3)
+const VEL_PROGETTO = 10;              // mm/s: velocita' di progetto per i nuovi movimenti
+const KEY = 'tannhauser-editor-coreografia-v1';
+const PADL = 12;                       // margine sinistro della partitura (px)
+const H_RULER = 28, H_NOTE = 24, H_COL = 46, H_LUCE = 36;
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+/* ------------------------------------------------------------------ utilita' */
+const $ = (s, r = document) => r.querySelector(s);
+const r1 = x => Math.round(x * 10) / 10;
+const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const snapT = t => Math.round(t * 10) / 10;
+const fin = x => typeof x === 'number' && Number.isFinite(x);
+
+function fmtT(t) {
+  if (!fin(t)) return '—';
+  const d = Math.round(Math.max(0, t) * 10);
+  const m = Math.floor(d / 600), s = d - m * 600;
+  return `${m}:${String(Math.floor(s / 10)).padStart(2, '0')}.${s % 10}`;
+}
+function fmtTacca(t) {
+  const d = Math.round(t * 10), m = Math.floor(d / 600), s = d - m * 600;
+  const sec = String(Math.floor(s / 10)).padStart(2, '0');
+  return s % 10 ? `${m}:${sec}.${s % 10}` : `${m}:${sec}`;
+}
+const fmtN = x => fin(x) ? String(r1(x) || 0).replace('.', ',') : '—';
+const num = x => fin(x) ? String(r1(x) || 0) : 'null';
+const q = s => JSON.stringify(String(s ?? ''));
+const durMin = (dist, vmax) => Math.max(0.1, Math.ceil(dist / vmax * 10 - 1e-9) / 10);
+
+function svg(tag, attrs, parent) {
+  const n = document.createElementNS(SVGNS, tag);
+  if (attrs) for (const k in attrs) n.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(n);
+  return n;
+}
+function h(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  if (attrs) for (const k in attrs) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c);
+  return n;
+}
+let idc = 0;
+const nid = () => 'e' + (++idc).toString(36) + Math.random().toString(36).slice(2, 7);
+
+const ICONE = {
+  play: '<path d="M6 4l11 6-11 6z" fill="currentColor"/>',
+  pausa: '<path d="M6 4h3v12H6zM11 4h3v12h-3z" fill="currentColor"/>',
+  inizio: '<path d="M5 4h2v12H5zM16 4L8 10l8 6z" fill="currentColor"/>',
+  audio: '<path d="M3 8h3l4-3v10l-4-3H3z" fill="currentColor"/><path d="M13 7.5a3.5 3.5 0 010 5M15 5a7 7 0 010 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  muto: '<path d="M3 8h3l4-3v10l-4-3H3z" fill="currentColor"/><path d="M13 7.5l4 5M17 7.5l-4 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+  annulla: '<path d="M7 5L3 9l4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M3.5 9H12a4.5 4.5 0 010 9H9" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  ripeti: '<path d="M13 5l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M16.5 9H8a4.5 4.5 0 000 9h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>',
+  ok: '<circle cx="10" cy="10" r="8" fill="currentColor"/><path d="M6.2 10.3l2.5 2.5 5-5.3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+  err: '<circle cx="10" cy="10" r="8" fill="currentColor"/><path d="M7 7l6 6M13 7l-6 6" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/>',
+  warn: '<path d="M10 2.5l8.2 14.5H1.8z" fill="currentColor"/><path d="M10 7.5v4.5" stroke="#1d1a1b" stroke-width="1.8" stroke-linecap="round"/><circle cx="10" cy="14.6" r="1.05" fill="#1d1a1b"/>'
+};
+const icona = (nome, label) => {
+  const s = document.createElementNS(SVGNS, 'svg');
+  s.setAttribute('viewBox', '0 0 20 20');
+  if (label) { s.setAttribute('role', 'img'); s.setAttribute('aria-label', label); } else s.setAttribute('aria-hidden', 'true');
+  s.innerHTML = ICONE[nome];
+  return s;
+};
+const ETICHETTA_SEV = { err: 'Errore', warn: 'Avviso', ok: 'In ordine' };
+
+/* ------------------------------------------------------------------ modello */
+function esempio() {
+  return {
+    nome: 'Tannhauser - Atto I', video: 'media/atto1.mp4', immagine: 'media/attesa.png',
+    corse: [150, 150, 200, 200, 150, 150], vmax: 13,
+    riposo: { colonne: [0, 0, 0, 0, 0, 0], luci: [150, 0, 0, 0] },
+    eventi: [
+      { id: nid(), t: 0, tipo: 'luce', n: 1, valore: 0, durata: 2 },
+      { id: nid(), t: 5, tipo: 'colonna', n: 1, a: 60, durata: 8, nota: 'Entra Venere' },
+      { id: nid(), t: 5, tipo: 'colonna', n: 2, a: 60, durata: 8 },
+      { id: nid(), t: 12.5, tipo: 'luce', n: 2, valore: 800, durata: 4 },
+      { id: nid(), t: 30, tipo: 'colonne', aa: [20, 40, 60, null, 40, 20], durata: 10 },
+      { id: nid(), t: 170, tipo: 'luce', n: 2, valore: 0, durata: 5 }
+    ]
+  };
+}
+const lista = (a, n, def) => Array.from({ length: n }, (_, i) => {
+  const v = Array.isArray(a) ? a[i] : undefined;
+  return v === null || v === undefined || v === '' || !Number.isFinite(+v) ? def : +v;
+});
+function normalizza(s) {
+  s = s && typeof s === 'object' ? s : {};
+  const vm = +s.vmax;
+  return {
+    nome: typeof s.nome === 'string' ? s.nome : 'Nuovo spettacolo',
+    video: typeof s.video === 'string' ? s.video : 'media/spettacolo.mp4',
+    immagine: typeof s.immagine === 'string' ? s.immagine : 'media/attesa.png',
+    corse: lista(s.corse, NC, 150),
+    vmax: Number.isFinite(vm) && vm > 0 ? vm : 13,
+    riposo: { colonne: lista(s.riposo && s.riposo.colonne, NC, 0), luci: lista(s.riposo && s.riposo.luci, NL, 0) },
+    eventi: Array.isArray(s.eventi) ? s.eventi.filter(e => e && typeof e === 'object').map(e => {
+      const c = { ...e, id: typeof e.id === 'string' && e.id ? e.id : nid() };
+      if (c.tipo === 'colonne') c.aa = Array.from({ length: NC }, (_, i) => Array.isArray(e.aa) && e.aa[i] != null && e.aa[i] !== '' ? +e.aa[i] : null);
+      return c;
+    }) : []
+  };
+}
+
+const ORD = { colonne: 0, colonna: 1, luce: 2 };
+const tOrd = e => fin(e.t) ? e.t : Infinity;
+const ordinati = ev => ev.slice().sort((a, b) => (tOrd(a) - tOrd(b)) || ((ORD[a.tipo] ?? 9) - (ORD[b.tipo] ?? 9)) || ((a.n || 0) - (b.n || 0)));
+
+// Movimento con rampa di accelerazione e frenata (circa come la Octopus)
+function frazione(D, tau) {
+  const r = Math.min(0.5, D / 4), v = 1 / (D - r);
+  if (tau <= 0) return 0;
+  if (tau >= D) return 1;
+  if (tau < r) return 0.5 * v / r * tau * tau;
+  if (tau <= D - r) return 0.5 * v * r + v * (tau - r);
+  const qq = D - tau;
+  return 1 - 0.5 * v / r * qq * qq;
+}
+function posAt(segs, base, t) {
+  let p = base;
+  for (const s of segs) {
+    if (t < s.t0) break;
+    if (t >= s.t1) { p = s.p1; continue; }
+    p = s.p0 + (s.p1 - s.p0) * frazione(s.t1 - s.t0, t - s.t0);
+  }
+  return p;
+}
+function luceAt(segs, base, t) {
+  let v = base;
+  for (const s of segs) {
+    if (t < s.t0) break;
+    if (t >= s.t1) { v = s.v1; continue; }
+    v = s.v0 + (s.v1 - s.v0) * (t - s.t0) / (s.t1 - s.t0);
+  }
+  return v;
+}
+
+function mete(e) {
+  if (e.tipo === 'colonna') return [[(Number.isInteger(e.n) ? e.n : NaN) - 1, e.a]];
+  if (e.tipo === 'colonne') return (e.aa || []).map((a, i) => [i, a]).filter(([, a]) => a !== null && a !== undefined && a !== '');
+  return [];
+}
+
+// Le stesse regole che il Pi applica in timeline.py
+function simula(show, durVideo) {
+  const ev = ordinati(show.eventi);
+  const pos = show.riposo.colonne.slice();
+  const fineC = Array(NC).fill(-Infinity), evC = Array(NC).fill(null);
+  const fineL = Array(NL).fill(-Infinity);
+  const segC = Array.from({ length: NC }, () => []);
+  const segL = Array.from({ length: NL }, () => []);
+  const info = new Map();
+  const problemi = [];
+  const globale = (sev, msg) => problemi.push({ id: null, sev, msg, t: null });
+
+  if (!String(show.nome || '').trim()) globale('warn', 'Lo spettacolo non ha un nome.');
+  if (!String(show.video || '').trim()) globale('err', 'Manca il percorso del video.');
+  else if (!/^media\//.test(show.video)) globale('warn', 'Il video deve stare nella cartella media/ (es. media/atto1.mp4).');
+  if (!String(show.immagine || '').trim()) globale('warn', "Manca l'immagine di attesa: lo schermo resterebbe nero.");
+  else if (!/^media\//.test(show.immagine)) globale('warn', "L'immagine di attesa deve stare nella cartella media/.");
+  show.corse.forEach((c, i) => { if (!(c > 0 && c <= 1000)) globale('err', `Corsa della colonna ${i + 1} non valida: scrivi i millimetri (es. 150).`); });
+  if (!(show.vmax > 0 && show.vmax <= 50)) globale('err', 'Velocità massima non valida (tra 1 e 50 mm/s).');
+  show.riposo.colonne.forEach((p, i) => { if (!(p >= 0 && p <= 100)) globale('err', `Riposo della colonna ${i + 1} fuori da 0–100 %.`); });
+  show.riposo.luci.forEach((v, i) => { if (!(v >= 0 && v <= 1000)) globale('err', `Riposo della luce ${i + 1} fuori da 0–1000.`); });
+
+  ev.forEach((e, k) => {
+    const t = +e.t, d = +e.durata;
+    const inf = { num: k + 1, iss: [], parti: [], v: 0, dist: 0, fine: t + (d > 0 ? d : 0) };
+    info.set(e.id, inf);
+    const add = (sev, msg) => { inf.iss.push({ sev, msg }); problemi.push({ id: e.id, sev, msg, t }); };
+    if (!(t >= 0)) { add('err', 'Il tempo deve essere un numero, 0 o più.'); return; }
+    if (durVideo && t > durVideo) add('warn', `Parte dopo la fine del video (${fmtT(durVideo)}): non verrà eseguito.`);
+
+    if (e.tipo === 'colonna' || e.tipo === 'colonne') {
+      if (!(d > 0)) add('err', 'La durata di un movimento deve essere maggiore di 0 s.');
+      if (e.tipo === 'colonna' && !(Number.isInteger(e.n) && e.n >= 1 && e.n <= NC)) { add('err', `La colonna deve essere un numero da 1 a ${NC}.`); return; }
+      const lm = mete(e);
+      if (e.tipo === 'colonne' && !lm.length) add('warn', 'Nessuna colonna da muovere: scrivi almeno una posizione.');
+      for (const [i, aRaw] of lm) {
+        const a = +aRaw;
+        if (!(a >= 0 && a <= 100)) { add('err', `Colonna ${i + 1}: la posizione deve essere tra 0 e 100 %.`); continue; }
+        const p0 = pos[i];
+        if (fineC[i] > t + 1e-6) add('err', `Colonna ${i + 1}: è ancora in movimento fino a ${fmtT(fineC[i])} (evento ${info.get(evC[i]).num}).`);
+        const dist = Math.abs(a - p0) / 100 * show.corse[i];
+        const v = d > 0 ? dist / d : Infinity;
+        if (dist < 1e-9) add('warn', `Colonna ${i + 1}: è già al ${fmtN(a)} %, non si muove.`);
+        else if (d > 0 && v > show.vmax + 1e-9) add('err', `Colonna ${i + 1}: ${fmtN(dist)} mm in ${fmtN(d)} s sono ${fmtN(v)} mm/s, oltre il massimo di ${fmtN(show.vmax)} mm/s. Serve una durata di almeno ${fmtN(durMin(dist, show.vmax))} s.`);
+        inf.parti.push({ i, p0, a, dist, v });
+        inf.v = Math.max(inf.v, fin(v) ? v : 0);
+        inf.dist = Math.max(inf.dist, dist);
+        if (d > 0) segC[i].push({ t0: t, t1: t + d, p0, p1: a, id: e.id });
+        pos[i] = a; fineC[i] = t + (d > 0 ? d : 0); evC[i] = e.id;
+      }
+      if (durVideo && d > 0 && t <= durVideo && t + d > durVideo + 1e-6) add('warn', 'Finisce dopo la fine del video.');
+    } else if (e.tipo === 'luce') {
+      if (!(Number.isInteger(e.n) && e.n >= 1 && e.n <= NL)) { add('err', `La luce deve essere un numero da 1 a ${NL}.`); return; }
+      const i = e.n - 1, val = +e.valore;
+      if (!(val >= 0 && val <= 1000)) { add('err', 'La luminosità deve essere tra 0 e 1000.'); return; }
+      if (!(d >= 0)) { add('err', 'La durata non può essere negativa.'); return; }
+      if (fineL[i] > t + 1e-6) add('warn', `Interrompe la dissolvenza precedente della luce ${e.n}.`);
+      const v0 = luceAt(segL[i], show.riposo.luci[i], t);
+      if (Math.abs(v0 - val) < 0.5 && !(fineL[i] > t + 1e-6)) add('warn', `La luce ${e.n} è già a ${Math.round(val)}.`);
+      segL[i].push({ t0: t, t1: t + d, v0, v1: val, id: e.id });
+      inf.parti.push({ i, v0, a: val });
+      fineL[i] = t + d;
+    } else add('err', 'Tipo di evento sconosciuto.');
+  });
+  return { ev, info, segC, segL, problemi };
+}
+
+/* ------------------------------------------------------------------ YAML */
+function cm(code, comment, col = 36) {
+  if (!comment) return code;
+  return (code.length < col ? code.padEnd(col) : code + '   ') + '# ' + comment;
+}
+function toYAML(show, S) {
+  const o = [];
+  o.push('# spettacolo.yaml - coreografia del plastico Tannhauser');
+  o.push("# creato con l'editor della coreografia");
+  o.push('');
+  o.push('spettacolo:');
+  o.push(`  nome: ${q(show.nome)}`);
+  o.push(cm(`  video: ${q(show.video)}`, 'HEVC 1080p 25 fps, audio incluso'));
+  o.push('');
+  o.push(cm('plastico:', "meccanica: serve ai controlli di velocita'"));
+  o.push(cm(`  corse_mm: [${show.corse.map(num).join(', ')}]`, 'corsa delle colonne 1..6'));
+  o.push(cm(`  velocita_max: ${num(show.vmax)}`, 'mm/s'));
+  o.push('');
+  o.push(cm('riposo:', 'attesa e fine spettacolo'));
+  o.push(cm(`  immagine: ${q(show.immagine)}`, 'sullo schermo in attesa'));
+  o.push(cm(`  colonne: [${show.riposo.colonne.map(num).join(', ')}]`, '% della corsa, colonne 1..6'));
+  o.push(cm(`  luci: {${show.riposo.luci.map((v, i) => `${i + 1}: ${num(v)}`).join(', ')}}`, "luminosita' 0..1000"));
+  o.push('');
+  if (!S.ev.length) { o.push('eventi: []'); return o.join('\n') + '\n'; }
+  o.push('eventi:');
+  S.ev.forEach((e, k) => {
+    if (k) o.push('');
+    const inf = S.info.get(e.id);
+    o.push(cm(`  - t: ${num(+e.t)}`, fmtT(+e.t)));
+    if (e.nota && String(e.nota).trim()) o.push(`    nota: ${q(String(e.nota).trim())}`);
+    if (e.tipo === 'colonna') {
+      const c = inf.dist > 0 && fin(inf.v) && inf.v > 0 ? `${num(inf.dist)} mm, ${inf.v.toFixed(1)} mm/s` : '';
+      o.push(cm(`    colonna: {n: ${num(e.n)}, a: ${num(+e.a)}, durata: ${num(+e.durata)}}`, c, 50));
+    } else if (e.tipo === 'colonne') {
+      const c = fin(inf.v) && inf.v > 0 ? `max ${inf.v.toFixed(1)} mm/s` : '';
+      const aa = (e.aa || []).map(a => a === null || a === undefined || a === '' ? 'null' : num(+a));
+      o.push(cm(`    colonne: {a: [${aa.join(', ')}], durata: ${num(+e.durata)}}`, c, 50));
+    } else if (e.tipo === 'luce') {
+      o.push(`    luce: {n: ${num(e.n)}, valore: ${num(+e.valore)}, durata: ${num(+e.durata)}}`);
+    }
+  });
+  return o.join('\n') + '\n';
+}
+
+function daOggetto(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Il file non contiene uno spettacolo: mancano le sezioni spettacolo, riposo ed eventi.');
+  const avvisi = [];
+  for (const k of Object.keys(o)) if (!['spettacolo', 'plastico', 'riposo', 'eventi'].includes(k)) avvisi.push(`Sezione ${k} ignorata.`);
+  const sp = o.spettacolo || {}, pl = o.plastico || {}, ri = o.riposo || {};
+  let luci = ri.luci;
+  if (luci && typeof luci === 'object' && !Array.isArray(luci)) luci = Array.from({ length: NL }, (_, i) => luci[i + 1] ?? luci[String(i + 1)]);
+  const show = normalizza({
+    nome: sp.nome != null ? String(sp.nome) : '', video: sp.video != null ? String(sp.video) : '',
+    immagine: ri.immagine != null ? String(ri.immagine) : '',
+    corse: pl.corse_mm, vmax: pl.velocita_max, riposo: { colonne: ri.colonne, luci }, eventi: []
+  });
+  if (!o.plastico) avvisi.push('Il file non ha la sezione plastico: controlla corse e velocità in Spettacolo e plastico.');
+  const ev = o.eventi == null ? [] : o.eventi;
+  if (!Array.isArray(ev)) throw new Error('eventi deve essere una lista di righe che iniziano con «- t:».');
+  ev.forEach((x, k) => {
+    const lab = `Evento ${k + 1}`;
+    if (!x || typeof x !== 'object' || Array.isArray(x)) throw new Error(`${lab}: non è un evento valido.`);
+    const azioni = ['colonna', 'colonne', 'luce'].filter(a => a in x);
+    if (azioni.length !== 1) throw new Error(`${lab}: deve contenere una sola azione tra colonna, colonne e luce.`);
+    if (x.t == null) throw new Error(`${lab}: manca il tempo t.`);
+    const tipo = azioni[0], a = x[tipo] && typeof x[tipo] === 'object' ? x[tipo] : {};
+    for (const key of Object.keys(x)) if (!['t', 'nota', tipo].includes(key)) avvisi.push(`${lab}: campo ${key} ignorato.`);
+    const e = { id: nid(), t: +x.t, tipo, durata: a.durata == null ? NaN : +a.durata };
+    if (x.nota != null && String(x.nota).trim()) e.nota = String(x.nota);
+    if (tipo === 'colonna') { e.n = +a.n; e.a = +a.a; }
+    else if (tipo === 'colonne') {
+      if (!Array.isArray(a.a) || a.a.length !== NC) throw new Error(`${lab}: in colonne la lista a deve avere ${NC} valori (null = la colonna resta ferma).`);
+      e.aa = a.a.map(v => v == null || v === '' ? null : +v);
+    } else { e.n = +a.n; e.valore = +a.valore; }
+    show.eventi.push(e);
+  });
+  return { show, avvisi };
+}
+
+/* ------------------------------------------------------------------ stato */
+const ui = { t: 0, sel: null, pps: 4, adatta: true, playing: false, durVideo: null, videoOK: false, videoNome: '', videoUrl: null, imgUrl: null, esempio: false };
+const state = { show: null };
+let sim = null;
+const storia = { indietro: [], avanti: [] };
+let inSospeso = null;
+
+const foto = () => JSON.stringify(state.show);
+function salvaBozza() {
+  clearTimeout(salvaBozza.t);
+  salvaBozza.t = setTimeout(() => {
+    try { localStorage.setItem(KEY, JSON.stringify({ show: state.show, quando: Date.now() })); } catch (_) { /* memoria del browser non disponibile */ }
+  }, 300);
+}
+function caricaBozza() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (d && d.show && Array.isArray(d.show.eventi)) return d;
+  } catch (_) { /* nessuna bozza */ }
+  return null;
+}
+function registra() {            // da chiamare PRIMA di una modifica puntuale
+  storia.indietro.push(foto());
+  if (storia.indietro.length > 200) storia.indietro.shift();
+  storia.avanti.length = 0;
+  ui.esempio = false;
+  salvaBozza();
+}
+function inizioModifica() { if (inSospeso === null) inSospeso = foto(); }
+function fineModifica() {
+  if (inSospeso === null) return;
+  if (inSospeso !== foto()) {
+    storia.indietro.push(inSospeso);
+    storia.avanti.length = 0;
+    ui.esempio = false;
+  }
+  inSospeso = null;
+  salvaBozza();
+  aggiornaStoria();
+}
+function annulla() {
+  fineModifica();
+  if (!storia.indietro.length) return;
+  storia.avanti.push(foto());
+  state.show = normalizza(JSON.parse(storia.indietro.pop()));
+  dopoRipristino();
+}
+function ripeti() {
+  if (!storia.avanti.length) return;
+  storia.indietro.push(foto());
+  state.show = normalizza(JSON.parse(storia.avanti.pop()));
+  dopoRipristino();
+}
+function dopoRipristino() {
+  if (ui.sel && !trova(ui.sel)) ui.sel = null;
+  salvaBozza();
+  costruisciPlastico(); costruisciEtichette(); riempiSpettacolo();
+  renderTutto();
+}
+const trova = id => state.show.eventi.find(e => e.id === id) || null;
+
+/* ------------------------------------------------------------------ elementi */
+const scroller = $('#partitura-scroll');
+const svgP = $('#partitura-svg');
+const gContenuto = $('#p-contenuto');
+const gTestina = $('#p-testina');
+const video = $('#video');
+const imgAttesa = $('#img-attesa');
+
+function durata() {
+  if (ui.durVideo) return ui.durVideo;
+  let m = 0;
+  for (const e of state.show.eventi) { const f = (fin(+e.t) ? +e.t : 0) + (+e.durata > 0 ? +e.durata : 0); if (f > m) m = f; }
+  return Math.max(60, Math.ceil((m + 10) / 10) * 10);
+}
+const X = t => PADL + t * ui.pps;
+function ppsAdatta() { const w = scroller.clientWidth || 800; return clamp((w - PADL - 28) / durata(), 0.5, 400); }
+
+function corsie() {
+  const L = []; let y = H_RULER;
+  L.push({ k: 'note', y, h: H_NOTE }); y += H_NOTE;
+  for (let i = 0; i < NC; i++) { L.push({ k: 'col', i, y, h: H_COL }); y += H_COL; }
+  for (let i = 0; i < NL; i++) { L.push({ k: 'luce', i, y, h: H_LUCE }); y += H_LUCE; }
+  return { L, H: y };
+}
+
+/* ------------------------------------------------------------------ partitura */
+function costruisciEtichette() {
+  const box = $('#etichette'); box.replaceChildren();
+  const { L } = corsie();
+  box.append(h('div', { class: 'cella-tempo', style: `height:${H_RULER}px` }, 'Tempo'));
+  L.forEach((c, k) => {
+    const cls = c.k === 'note' ? 'cella-note' : (k % 2 ? 'cella-pari' : 'cella-dispari');
+    let cont;
+    if (c.k === 'note') cont = ['Note'];
+    else if (c.k === 'col') cont = [h('span', null, h('span', { class: 'campione', style: `--col: var(--c${c.i + 1})` }), `Colonna ${c.i + 1}`), h('small', null, `${fmtN(state.show.corse[c.i])} mm`)];
+    else cont = [h('span', null, h('span', { class: 'campione lampada-c' }), `Luce ${c.i + 1}`), h('small', null, `FAN${c.i}`)];
+    box.append(h('div', { class: cls, style: `height:${c.h}px` }, ...cont));
+  });
+}
+
+function renderPartitura() {
+  const dur = durata();
+  const { L, H } = corsie();
+  const W = Math.max(scroller.clientWidth || 600, Math.ceil(X(dur) + 30));
+  svgP.setAttribute('width', W); svgP.setAttribute('height', H); svgP.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const g = gContenuto; g.replaceChildren();
+
+  L.forEach((c, k) => {
+    svg('rect', { x: 0, y: c.y, width: W, height: c.h, class: 'corsia ' + (k % 2 ? 'pari' : 'dispari') }, g);
+    svg('line', { x1: 0, x2: W, y1: c.y + c.h - 0.5, y2: c.y + c.h - 0.5, class: 'sep' }, g);
+  });
+  svg('rect', { x: 0, y: 0, width: W, height: H_RULER, class: 'righello', 'data-righello': '1' }, g);
+  svg('line', { x1: 0, x2: W, y1: H_RULER - 0.5, y2: H_RULER - 0.5, class: 'sep' }, g);
+
+  const passi = [0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+  const maggiore = passi.find(s => s * ui.pps >= 70) || 600;
+  const minore = maggiore / 5;
+  if (minore * ui.pps >= 7) for (let k = 0; k * minore <= dur + 1e-9; k++) {
+    const x = X(k * minore); svg('line', { x1: x, x2: x, y1: H_RULER - 6, y2: H_RULER, class: 'tacca' }, g);
+  }
+  for (let k = 0; k * maggiore <= dur + 1e-9; k++) {
+    const t = k * maggiore, x = X(t);
+    svg('line', { x1: x, x2: x, y1: H_RULER - 11, y2: H, class: 'griglia' }, g);
+    svg('text', { x: x + 4, y: 15, class: 'tacca-testo' }, g).textContent = fmtTacca(t);
+  }
+  if (ui.durVideo) {
+    const x = X(ui.durVideo);
+    svg('line', { x1: x, x2: x, y1: 0, y2: H, class: 'fine-video' }, g);
+    svg('text', { x: x - 5, y: 15, class: 'tacca-testo', 'text-anchor': 'end' }, g).textContent = 'fine video';
+  }
+
+  // curve: posizione delle colonne e luminosita' delle luci nel tempo
+  for (const c of L) {
+    if (c.k === 'col') {
+      const base = state.show.riposo.colonne[c.i];
+      const Y = p => c.y + c.h - 6 - clamp(p, 0, 100) / 100 * (c.h - 12);
+      let d = `M ${X(0)} ${Y(base)}`, p = base;
+      for (const s of sim.segC[c.i]) {
+        d += ` L ${X(s.t0)} ${Y(p)}`;
+        const n = clamp(Math.round((s.t1 - s.t0) * ui.pps / 5), 2, 40);
+        for (let k = 1; k <= n; k++) { const t = s.t0 + (s.t1 - s.t0) * k / n; d += ` L ${X(t)} ${Y(s.p0 + (s.p1 - s.p0) * frazione(s.t1 - s.t0, t - s.t0))}`; }
+        p = s.p1;
+      }
+      d += ` L ${X(dur)} ${Y(p)}`;
+      c.curva = d;
+    } else if (c.k === 'luce') {
+      const base = state.show.riposo.luci[c.i];
+      const Y = v => c.y + c.h - 5 - clamp(v, 0, 1000) / 1000 * (c.h - 10);
+      // tra due istanti consecutivi la luminosita' cambia in modo lineare: bastano i punti di svolta
+      const tempi = [0, dur];
+      for (const s of sim.segL[c.i]) tempi.push(s.t0 - 1e-6, s.t0, s.t1);
+      const lin = [...new Set(tempi.filter(t => t >= 0 && t <= dur))].sort((a, b) => a - b)
+        .map(t => `${X(t)} ${Y(luceAt(sim.segL[c.i], base, t))}`).join(' L ');
+      c.curva = `M ${X(0)} ${c.y + c.h - 5} L ${lin} L ${X(dur)} ${c.y + c.h - 5} Z`;
+    }
+  }
+
+  for (const c of L) {
+    if (c.k === 'col') svg('path', { d: c.curva, class: 'curva', style: `--col: var(--c${c.i + 1})` }, g);
+    if (c.k === 'luce') svg('path', { d: c.curva, class: 'area-luce' }, g);
+  }
+
+  // eventi, sopra le curve
+  const corsiaCol = i => L.find(c => c.k === 'col' && c.i === i);
+  const corsiaLuce = i => L.find(c => c.k === 'luce' && c.i === i);
+  const notaC = L.find(c => c.k === 'note');
+  for (const e of sim.ev) {
+    const inf = sim.info.get(e.id), t = +e.t;
+    if (!fin(t) || t < 0) continue;
+    const d = +e.durata > 0 ? +e.durata : 0;
+    const x = X(t), w = Math.max(6, d * ui.pps);
+    const err = inf.iss.some(i => i.sev === 'err');
+    const cls = 'ev' + (e.id === ui.sel ? ' sel' : '') + (err ? ' err' : '');
+    const corsieEv = [];
+    if (e.tipo === 'colonna' || e.tipo === 'colonne') {
+      for (const [i, a] of mete(e)) { const c = corsiaCol(i); if (c) corsieEv.push({ c, col: `var(--c${i + 1})`, txt: fin(+a) ? `→ ${fmtN(+a)}%` : '?' }); }
+    } else if (e.tipo === 'luce') {
+      const c = corsiaLuce(e.n - 1); if (c) corsieEv.push({ c, col: 'var(--lamp)', txt: fin(+e.valore) ? `→ ${Math.round(+e.valore)}` : '?' });
+    }
+    if (corsieEv.length > 1) {
+      const y1 = Math.min(...corsieEv.map(o => o.c.y)) + 4, y2 = Math.max(...corsieEv.map(o => o.c.y + o.c.h)) - 4;
+      svg('line', { x1: x, x2: x, y1, y2, class: 'legame' }, g);
+    }
+    for (const o of corsieEv) {
+      const gr = svg('g', { class: cls, 'data-id': e.id, style: `--col: ${o.col}` }, g);
+      svg('rect', { x, y: o.c.y + 6, width: w, height: o.c.h - 12, rx: 4, class: 'corpo-ev', 'data-part': 'corpo' }, gr);
+      if (w >= 44) svg('text', { x: x + 6, y: o.c.y + o.c.h / 2 + 4, class: 'etich' }, gr).textContent = o.txt;
+      if (w >= 16) svg('rect', { x: x + w - 7, y: o.c.y + 6, width: 7, height: o.c.h - 12, rx: 3, class: 'maniglia', 'data-part': 'fine' }, gr);
+      if (err) { svg('circle', { cx: x, cy: o.c.y + 6, r: 6, class: 'segno-err' }, gr); svg('text', { x: x - 1.6, y: o.c.y + 9.6, class: 'segno-err-t' }, gr).textContent = '!'; }
+    }
+    if (e.nota && String(e.nota).trim() && notaC) {
+      svg('path', { d: `M ${x} ${notaC.y + 6} l 5 5 l -5 5 l -5 -5 z`, class: 'nota-segno' }, g);
+      const testo = String(e.nota).trim();
+      svg('text', { x: x + 9, y: notaC.y + notaC.h / 2 + 4, class: 'nota-testo' }, g).textContent = testo.length > 40 ? testo.slice(0, 39) + '…' : testo;
+    }
+  }
+  gTestina.querySelector('line').setAttribute('y2', H);
+  aggiornaTestina();
+}
+
+function aggiornaTestina() {
+  gTestina.setAttribute('transform', `translate(${X(ui.t)} 0)`);
+}
+
+/* ------------------------------------------------------------------ plastico */
+let pl = null;
+function costruisciPlastico() {
+  const s = $('#plastico-svg'); s.replaceChildren();
+  const W = 420, alto = 68, riga = 32, H = alto + NC * riga + 4;
+  s.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const defs = svg('defs', null, s);
+  pl = { col: [], luci: [] };
+  for (let i = 0; i < NL; i++) {
+    const gr = svg('radialGradient', { id: `alone-${i}` }, defs);
+    svg('stop', { offset: '0%', style: 'stop-color: var(--lamp); stop-opacity: 0.95' }, gr);
+    svg('stop', { offset: '100%', style: 'stop-color: var(--lamp); stop-opacity: 0' }, gr);
+    const cx = 24 + i * 104, cy = 32;
+    const alone = svg('circle', { cx, cy, r: 24, fill: `url(#alone-${i})`, opacity: 0 }, s);
+    svg('circle', { cx, cy, r: 10, class: 'lampada' }, s);
+    const nucleo = svg('circle', { cx, cy, r: 6.5, class: 'nucleo', opacity: 0.15 }, s);
+    svg('text', { x: cx + 18, y: cy - 2, class: 'pl-label' }, s).textContent = `Luce ${i + 1}`;
+    const val = svg('text', { x: cx + 18, y: cy + 14, class: 'pl-val' }, s);
+    pl.luci.push({ alone, nucleo, val });
+  }
+  const corse = state.show.corse.map(c => (c > 0 ? c : 1));
+  const maxC = Math.max(...corse);
+  const x0 = 46, lMax = 220;
+  for (let i = 0; i < NC; i++) {
+    const y = alto + i * riga + riga / 2;
+    const L = Math.max(24, lMax * corse[i] / maxC);
+    const gr = svg('g', { style: `--col: var(--c${i + 1})` }, s);
+    svg('text', { x: 8, y: y + 4.5, class: 'pl-label' }, gr).textContent = `C${i + 1}`;
+    svg('line', { x1: x0, x2: x0 + L, y1: y, y2: y, class: 'rotaia' }, gr);
+    svg('line', { x1: x0 - 4, x2: x0 - 4, y1: y - 8, y2: y + 8, class: 'fermo' }, gr);
+    const car = svg('rect', { x: x0 - 9, y: y - 9, width: 18, height: 18, rx: 4, class: 'carrello' }, gr);
+    const val = svg('text', { x: W - 6, y: y + 4.5, class: 'pl-val', 'text-anchor': 'end' }, gr);
+    pl.col.push({ car, val, x0, L });
+  }
+}
+function aggiornaPlastico(t) {
+  if (!pl || !sim) return;
+  for (let i = 0; i < NC; i++) {
+    const p = posAt(sim.segC[i], state.show.riposo.colonne[i], t), c = pl.col[i];
+    c.car.setAttribute('x', c.x0 + c.L * clamp(p, 0, 100) / 100 - 9);
+    c.val.textContent = `${fmtN(p)} % · ${fmtN(p / 100 * state.show.corse[i])} mm`;
+  }
+  for (let i = 0; i < NL; i++) {
+    const v = luceAt(sim.segL[i], state.show.riposo.luci[i], t), f = clamp(v / 1000, 0, 1), l = pl.luci[i];
+    l.alone.setAttribute('opacity', f);
+    l.nucleo.setAttribute('opacity', 0.15 + 0.85 * f);
+    l.val.textContent = String(Math.round(v));
+  }
+  $('#plastico-tempo').textContent = `a ${fmtT(t)}`;
+}
+
+/* ------------------------------------------------------------------ evento selezionato */
+function campoNumero(id, valore, attrs, applica, opz = {}) {
+  const inp = h('input', { type: 'number', id, value: fin(+valore) ? String(r1(+valore)) : '', ...attrs });
+  if (opz.vuotoNull && (valore === null || valore === undefined)) inp.value = '';
+  inp.addEventListener('input', () => {
+    if (inp.value === '') { if (!opz.vuotoNull) return; inizioModifica(); applica(null); }
+    else { const v = +inp.value; if (!Number.isFinite(v)) return; inizioModifica(); applica(v); }
+    if (opz.collegato) opz.collegato.value = inp.value;
+    renderTutto({ tieniEvento: true });
+  });
+  inp.addEventListener('change', () => {
+    fineModifica();
+    if (inp.value === '' && !opz.vuotoNull) renderTutto();      // campo svuotato: torna al valore valido
+    else renderTutto({ tieniEvento: true });                       // il fuoco resta dove l'hai portato
+  });
+  return inp;
+}
+function cursore(id, valore, min, max, step, applica, numero) {
+  const r = h('input', { type: 'range', id, min, max, step, value: fin(+valore) ? valore : min, 'aria-label': 'Regola' });
+  r.addEventListener('input', () => { inizioModifica(); applica(+r.value); if (numero) numero.value = r.value; renderTutto({ tieniEvento: true }); });
+  r.addEventListener('change', () => { fineModifica(); renderTutto({ tieniEvento: true }); });
+  return r;
+}
+function riga(etichetta, perId, ...controlli) {
+  return h('div', { class: 'riga' }, h('label', { for: perId }, etichetta), h('div', { class: 'controlli' }, ...controlli));
+}
+function selettore(id, n, max, prefisso, applica) {
+  const s = h('select', { id });
+  for (let i = 1; i <= max; i++) s.append(h('option', { value: String(i), selected: i === n ? true : null }, `${prefisso} ${i}`));
+  s.addEventListener('change', () => { registra(); applica(+s.value); renderTutto(); });
+  return s;
+}
+
+function renderEvento() {
+  const box = $('#evento-corpo'); box.replaceChildren();
+  const e = trova(ui.sel);
+  const inf = e && sim.info.get(e.id);
+  $('#evento-titolo').textContent = e && inf ? `Evento ${inf.num}` : 'Evento';
+  $('#evento-sub').textContent = e ? ({ colonna: 'una colonna', colonne: 'più colonne insieme', luce: 'luce' })[e.tipo] || '' : '';
+  if (!e) {
+    box.append(h('p', { class: 'vuoto' }, 'Nessun evento selezionato. Fai doppio clic su una corsia della partitura, oppure usa ', h('b', null, '+ Colonna'), ', ', h('b', null, '+ Tutte'), ' o ', h('b', null, '+ Luce'), ': il nuovo evento parte dal cursore.'));
+    return;
+  }
+  const f = h('div', { class: 'modulo' });
+  f.append(riga('Tempo', 'ins-t',
+    campoNumero('ins-t', e.t, { min: 0, step: 0.1 }, v => { e.t = Math.max(0, r1(v)); }), h('span', { class: 'unita' }, 's'),
+    h('button', { class: 'btn mini', type: 'button', onclick: () => { registra(); e.t = snapT(ui.t); renderTutto(); } }, 'Al cursore')));
+
+  if (e.tipo === 'colonna') {
+    f.append(riga('Colonna', 'ins-n', selettore('ins-n', e.n, NC, 'Colonna', v => { e.n = v; })));
+    const n = campoNumero('ins-a', e.a, { min: 0, max: 100, step: 1 }, v => { e.a = v; });
+    const r = cursore('ins-a-r', e.a, 0, 100, 1, v => { e.a = v; }, n);
+    n.addEventListener('input', () => { if (n.value !== '') r.value = n.value; });
+    f.append(riga('Arriva a', 'ins-a', r, n, h('span', { class: 'unita' }, '%')));
+  } else if (e.tipo === 'colonne') {
+    const gr = h('div', { class: 'griglia-colonne' });
+    for (let i = 0; i < NC; i++) {
+      const inp = campoNumero(`ins-aa-${i + 1}`, e.aa[i], { min: 0, max: 100, step: 1, placeholder: 'ferma' }, v => { e.aa[i] = v; }, { vuotoNull: true });
+      gr.append(h('label', { for: `ins-aa-${i + 1}` }, h('span', null, h('span', { class: 'campione', style: `--col: var(--c${i + 1})` }), `C${i + 1} (%)`), inp));
+    }
+    f.append(h('div', { class: 'riga' }, h('span', { class: 'lab' }, 'Arrivano a'), h('div', null, gr, h('p', { class: 'sub', style: 'margin:6px 0 0' }, 'Lascia vuoto per una colonna che resta ferma.'))));
+  } else if (e.tipo === 'luce') {
+    f.append(riga('Luce', 'ins-n', selettore('ins-n', e.n, NL, 'Luce', v => { e.n = v; })));
+    const n = campoNumero('ins-v', e.valore, { min: 0, max: 1000, step: 10 }, v => { e.valore = v; });
+    const r = cursore('ins-v-r', e.valore, 0, 1000, 10, v => { e.valore = v; }, n);
+    n.addEventListener('input', () => { if (n.value !== '') r.value = n.value; });
+    f.append(riga('Luminosità', 'ins-v', r, n));
+  }
+  const dur = campoNumero('ins-d', e.durata, { min: e.tipo === 'luce' ? 0 : 0.1, step: 0.1 }, v => { e.durata = Math.max(0, r1(v)); });
+  const durCtrl = [dur, h('span', { class: 'unita' }, e.tipo === 'luce' ? 's (0 = subito)' : 's')];
+  if (e.tipo !== 'luce') durCtrl.push(h('button', { class: 'btn mini', type: 'button', id: 'ins-dmin', onclick: () => {
+    const i2 = sim.info.get(e.id); if (!i2 || !i2.parti.length) return;
+    const dm = Math.max(...i2.parti.map(p => durMin(p.dist, state.show.vmax)));
+    registra(); e.durata = dm; renderTutto();
+  } }, 'Minima'));
+  f.append(riga(e.tipo === 'luce' ? 'Dissolvenza' : 'Durata', 'ins-d', ...durCtrl));
+
+  const nota = h('input', { type: 'text', id: 'ins-nota', value: e.nota || '', placeholder: 'es. Entra Venere', autocomplete: 'off' });
+  nota.addEventListener('input', () => { inizioModifica(); if (nota.value.trim()) e.nota = nota.value; else delete e.nota; renderTutto({ tieniEvento: true }); });
+  nota.addEventListener('change', fineModifica);
+  f.append(riga('Nota', 'ins-nota', nota));
+
+  f.append(h('div', { class: 'calcoli', id: 'ins-calcoli' }));
+  f.append(h('ul', { class: 'problemi-ev', id: 'ins-problemi' }));
+  f.append(h('div', { class: 'azioni-ev' },
+    h('button', { class: 'btn mini', type: 'button', onclick: () => duplica(e.id) }, 'Duplica al cursore'),
+    h('button', { class: 'btn mini pericolo', type: 'button', onclick: () => elimina(e.id) }, 'Elimina')));
+  box.append(f);
+  aggiornaCalcoli();
+}
+
+function aggiornaCalcoli() {
+  const e = trova(ui.sel), box = $('#ins-calcoli'), lst = $('#ins-problemi');
+  if (!e || !box) return;
+  const inf = sim.info.get(e.id);
+  box.replaceChildren();
+  if (!inf) return;
+  $('#evento-titolo').textContent = `Evento ${inf.num}`;
+  const d = +e.durata;
+  if (e.tipo === 'luce') {
+    const p = inf.parti[0];
+    box.append(p ? `Da ${Math.round(p.v0)} a ${Math.round(p.a)} in ${fmtN(d)} s, finisce a ${fmtT(+e.t + (d > 0 ? d : 0))}.` : 'Completa i valori della luce.');
+  } else if (inf.parti.length) {
+    const tb = h('table');
+    for (const p of inf.parti) tb.append(h('tr', null,
+      h('td', null, h('span', { class: 'campione', style: `--col: var(--c${p.i + 1})` }), `C${p.i + 1}`),
+      h('td', null, `${fmtN(p.p0)} → ${fmtN(p.a)} %`),
+      h('td', null, `${fmtN(p.dist)} mm`),
+      h('td', null, `${fmtN(p.v)} mm/s`)));
+    box.append(tb, h('div', { style: 'margin-top:4px' }, `Massimo ${fmtN(state.show.vmax)} mm/s · finisce a ${fmtT(+e.t + (d > 0 ? d : 0))}`));
+  } else box.append('Scrivi almeno una posizione.');
+  lst.replaceChildren(...inf.iss.map(i => h('li', { class: 's-' + i.sev }, icona(i.sev, ETICHETTA_SEV[i.sev]), h('span', null, i.msg))));
+}
+
+/* ------------------------------------------------------------------ elenco e controlli */
+function descrizione(e) {
+  if (e.tipo === 'colonna') return [h('span', { class: 'campione', style: `--col: var(--c${e.n})` }), `Colonna ${fin(e.n) ? e.n : '?'} → ${fmtN(+e.a)} %`];
+  if (e.tipo === 'colonne') {
+    const m = mete(e);
+    return [m.length === NC ? 'Tutte le colonne' : `Colonne ${m.map(([i]) => i + 1).join(', ') || '—'}`, ' → ', m.map(([, a]) => fmtN(+a)).join(' / '), ' %'];
+  }
+  if (e.tipo === 'luce') return [h('span', { class: 'campione lampada-c' }), `Luce ${fin(e.n) ? e.n : '?'} → ${fin(+e.valore) ? Math.round(+e.valore) : '?'}`];
+  return ['?'];
+}
+function renderElenco() {
+  const tb = $('#elenco tbody'); tb.replaceChildren();
+  $('#eventi-conta').textContent = `${sim.ev.length} ${sim.ev.length === 1 ? 'evento' : 'eventi'}`;
+  if (!sim.ev.length) { tb.append(h('tr', null, h('td', { colspan: 5, class: 'vuoto' }, 'Nessun evento. Aggiungine uno con + Colonna, + Tutte o + Luce.'))); return; }
+  for (const e of sim.ev) {
+    const inf = sim.info.get(e.id);
+    const st = inf.iss.some(i => i.sev === 'err') ? 'err' : inf.iss.some(i => i.sev === 'warn') ? 'warn' : 'ok';
+    const d = +e.durata;
+    const det = e.tipo === 'luce' ? `${fmtN(d)} s` : `${fmtN(d)} s · ${fmtN(inf.v)} mm/s`;
+    tb.append(h('tr', { 'data-id': e.id, tabindex: '0', class: e.id === ui.sel ? 'sel' : null },
+      h('td', { class: 'num' }, String(inf.num)),
+      h('td', { class: 'tc' }, fmtT(+e.t)),
+      h('td', null, ...descrizione(e), e.nota ? h('span', { class: 'nota-r' }, e.nota) : null),
+      h('td', { class: 'det' }, det),
+      h('td', { class: 'st ' + st }, icona(st, ETICHETTA_SEV[st]))));
+  }
+}
+function renderControlli() {
+  const ul = $('#lista-problemi'); ul.replaceChildren();
+  const P = sim.problemi.slice().sort((a, b) => (a.sev === b.sev ? 0 : a.sev === 'err' ? -1 : 1) || ((a.t ?? -1) - (b.t ?? -1)));
+  if (!P.length) { ul.append(h('li', { class: 's-ok' }, icona('ok', 'In ordine'), h('span', null, 'Nessun problema: il Pi accetterà questo file.'))); return; }
+  for (const p of P) {
+    const inf = p.id && sim.info.get(p.id);
+    const dove = inf ? `Evento ${inf.num} · ${fmtT(p.t)}` : 'Spettacolo';
+    ul.append(h('li', null, h('button', { type: 'button', class: 's-' + p.sev, onclick: () => { if (p.id) seleziona(p.id, true); else $('#set-nome').focus(); } },
+      icona(p.sev, ETICHETTA_SEV[p.sev]), h('span', null, h('span', { class: 'dove' }, dove), ' ', p.msg))));
+  }
+}
+function renderStato() {
+  const ne = sim.problemi.filter(p => p.sev === 'err').length, nw = sim.problemi.filter(p => p.sev === 'warn').length;
+  const chip = $('#chip-stato'); chip.replaceChildren();
+  if (ne) { chip.className = 'chip err'; chip.append(icona('err'), `${ne} ${ne === 1 ? 'errore' : 'errori'}${nw ? ` · ${nw} ${nw === 1 ? 'avviso' : 'avvisi'}` : ''}`); }
+  else if (nw) { chip.className = 'chip warn'; chip.append(icona('warn'), `${nw} ${nw === 1 ? 'avviso' : 'avvisi'}`); }
+  else { chip.className = 'chip ok'; chip.append(icona('ok'), 'Pronto per il Pi'); }
+  $('#nome-show').textContent = state.show.nome || 'senza nome';
+  $('#avviso-esempio').hidden = !ui.esempio;
+}
+function aggiornaStoria() {
+  $('#btn-annulla').disabled = !storia.indietro.length && inSospeso === null;
+  $('#btn-ripeti').disabled = !storia.avanti.length;
+}
+
+/* ------------------------------------------------------------------ spettacolo e plastico */
+function costruisciSpettacolo() {
+  const corse = $('#set-corse'), ripC = $('#set-rip-col'), ripL = $('#set-rip-luci');
+  for (let i = 0; i < NC; i++) {
+    corse.append(h('label', { for: `set-corsa-${i + 1}` }, `Colonna ${i + 1}`, h('input', { type: 'number', id: `set-corsa-${i + 1}`, min: 10, max: 1000, step: 1, 'data-campo': 'corsa', 'data-i': i })));
+    ripC.append(h('label', { for: `set-ripc-${i + 1}` }, `Colonna ${i + 1}`, h('input', { type: 'number', id: `set-ripc-${i + 1}`, min: 0, max: 100, step: 1, 'data-campo': 'ripc', 'data-i': i })));
+  }
+  for (let i = 0; i < NL; i++) ripL.append(h('label', { for: `set-ripl-${i + 1}` }, `Luce ${i + 1}`, h('input', { type: 'number', id: `set-ripl-${i + 1}`, min: 0, max: 1000, step: 10, 'data-campo': 'ripl', 'data-i': i })));
+  const box = $('#spettacolo');
+  box.addEventListener('input', ev => {
+    const el = ev.target; const s = state.show;
+    if (!(el instanceof HTMLInputElement) || el.type === 'file') return;
+    let ricostruisci = false;
+    if (el.id === 'set-nome') { inizioModifica(); s.nome = el.value; }
+    else if (el.id === 'set-video') { inizioModifica(); s.video = el.value.trim(); }
+    else if (el.id === 'set-img') { inizioModifica(); s.immagine = el.value.trim(); }
+    else {
+      if (el.value === '' || !Number.isFinite(+el.value)) return;
+      inizioModifica();
+      const v = +el.value, i = +el.dataset.i;
+      if (el.id === 'set-vmax') s.vmax = v;
+      else if (el.dataset.campo === 'corsa') { s.corse[i] = v; ricostruisci = true; }
+      else if (el.dataset.campo === 'ripc') s.riposo.colonne[i] = v;
+      else if (el.dataset.campo === 'ripl') s.riposo.luci[i] = v;
+    }
+    if (ricostruisci) { costruisciPlastico(); costruisciEtichette(); }
+    renderTutto({ tieniSpettacolo: true });
+  });
+  box.addEventListener('change', ev => {
+    const el = ev.target;
+    if (el instanceof HTMLInputElement && el.type === 'file') return;
+    fineModifica(); riempiSpettacolo();
+  });
+}
+function riempiSpettacolo() {
+  const s = state.show;
+  $('#set-nome').value = s.nome; $('#set-video').value = s.video; $('#set-img').value = s.immagine; $('#set-vmax').value = String(s.vmax);
+  for (let i = 0; i < NC; i++) { $(`#set-corsa-${i + 1}`).value = String(s.corse[i]); $(`#set-ripc-${i + 1}`).value = String(s.riposo.colonne[i]); }
+  for (let i = 0; i < NL; i++) $(`#set-ripl-${i + 1}`).value = String(s.riposo.luci[i]);
+  const usa = $('#set-video-usa');
+  usa.hidden = !(ui.videoNome && s.video !== 'media/' + ui.videoNome);
+  usa.textContent = ui.videoNome ? `Usa media/${ui.videoNome}` : '';
+}
+
+/* ------------------------------------------------------------------ disegno complessivo */
+function renderTutto(opz = {}) {
+  sim = simula(state.show, ui.durVideo);
+  renderPartitura();
+  renderElenco();
+  renderControlli();
+  renderStato();
+  $('#yaml-out').textContent = toYAML(state.show, sim);
+  if (opz.tieniEvento) aggiornaCalcoli(); else renderEvento();
+  if (!opz.tieniSpettacolo && !$('#spettacolo').contains(document.activeElement)) riempiSpettacolo();
+  ui.t = clamp(ui.t, 0, durata());
+  aggiornaPlastico(ui.t);
+  aggiornaTempo();
+  aggiornaStoria();
+}
+
+/* ------------------------------------------------------------------ tempo e riproduzione */
+function aggiornaTempo() {
+  $('#tempo').textContent = fmtT(ui.t);
+  $('#durata-tot').textContent = `/ ${fmtT(durata())}${ui.durVideo ? '' : ' (stimata)'}`;
+  aggiornaTestina();
+}
+function vaiA(t, daVideo) {
+  ui.t = clamp(snapSePausa(t), 0, durata());
+  if (!daVideo && ui.videoOK && Math.abs(video.currentTime - ui.t) > 0.03) { try { video.currentTime = ui.t; } catch (_) { /* video non pronto */ } }
+  aggiornaTempo();
+  aggiornaPlastico(ui.t);
+  mostraSchermo();
+}
+const snapSePausa = t => ui.playing ? t : snapT(t);
+let orologio = null;
+function play() {
+  if (ui.playing) return;
+  if (ui.t >= durata() - 0.05) vaiA(0);
+  ui.playing = true;
+  if (ui.videoOK) { video.play().catch(() => { ui.playing = false; aggiornaPlay(); avviso('Il browser non ha avviato il video: premi di nuovo Riproduci.'); }); }
+  else orologio = { inizio: performance.now(), t0: ui.t };
+  aggiornaPlay(); mostraSchermo();
+  requestAnimationFrame(ciclo);
+}
+function pausa() {
+  if (!ui.playing) return;
+  ui.playing = false;
+  if (ui.videoOK) video.pause();
+  orologio = null;
+  ui.t = snapT(ui.t);
+  aggiornaPlay(); aggiornaTempo(); aggiornaPlastico(ui.t);
+}
+function ciclo() {
+  if (!ui.playing) return;
+  const t = ui.videoOK ? video.currentTime : orologio.t0 + (performance.now() - orologio.inizio) / 1000;
+  if (t >= durata()) { vaiA(durata(), true); pausa(); return; }
+  vaiA(t, true);
+  const x = X(ui.t);
+  if (x > scroller.scrollLeft + scroller.clientWidth - 40 || x < scroller.scrollLeft) scroller.scrollLeft = Math.max(0, x - 60);
+  requestAnimationFrame(ciclo);
+}
+function aggiornaPlay() {
+  const b = $('#tr-play'); b.replaceChildren(icona(ui.playing ? 'pausa' : 'play'));
+  b.setAttribute('aria-label', ui.playing ? 'Pausa' : 'Riproduci');
+}
+function mostraSchermo() {
+  const haVideo = ui.videoOK;
+  video.hidden = !haVideo;
+  imgAttesa.hidden = !(ui.imgUrl && (!haVideo || (!ui.playing && ui.t === 0)));
+  $('#schermo-vuoto').hidden = haVideo || !!ui.imgUrl;
+}
+function rendiVisibile(t) {
+  const x = X(t);
+  if (x < scroller.scrollLeft + 20 || x > scroller.scrollLeft + scroller.clientWidth - 20) scroller.scrollLeft = Math.max(0, x - scroller.clientWidth * 0.3);
+}
+
+/* ------------------------------------------------------------------ operazioni sugli eventi */
+function seleziona(id, sposta) {
+  ui.sel = id;
+  const e = trova(id);
+  if (e && sposta && fin(+e.t)) { vaiA(+e.t); rendiVisibile(+e.t); }
+  renderTutto();
+  if (e) { const tr = document.querySelector(`#elenco tr[data-id="${id}"]`); if (tr && sposta) tr.scrollIntoView({ block: 'nearest' }); }
+}
+function aggiungi(tipo, opz = {}) {
+  const s = state.show, t = snapT(opz.t ?? ui.t);
+  let e;
+  if (tipo === 'colonna') {
+    const n = opz.n ?? 1;
+    const p = posAt(sim.segC[n - 1], s.riposo.colonne[n - 1], t);
+    const a = p < 50 ? 100 : 0;
+    const dist = Math.abs(a - p) / 100 * s.corse[n - 1];
+    e = { id: nid(), t, tipo, n, a, durata: Math.max(1, Math.ceil(dist / VEL_PROGETTO)) };
+  } else if (tipo === 'colonne') {
+    let dmax = 0;
+    for (let i = 0; i < NC; i++) dmax = Math.max(dmax, Math.abs(50 - posAt(sim.segC[i], s.riposo.colonne[i], t)) / 100 * s.corse[i]);
+    e = { id: nid(), t, tipo, aa: Array(NC).fill(50), durata: Math.max(1, Math.ceil(dmax / VEL_PROGETTO)) };
+  } else {
+    const n = opz.n ?? 1;
+    const v = luceAt(sim.segL[n - 1], s.riposo.luci[n - 1], t);
+    e = { id: nid(), t, tipo: 'luce', n, valore: v < 500 ? 1000 : 0, durata: 3 };
+  }
+  registra();
+  s.eventi.push(e);
+  ui.sel = e.id;
+  renderTutto();
+  rendiVisibile(t);
+}
+function duplica(id) {
+  const e = trova(id); if (!e) return;
+  const c = JSON.parse(JSON.stringify(e)); c.id = nid();
+  c.t = Math.abs(ui.t - e.t) > 0.05 ? snapT(ui.t) : snapT(+e.t + Math.max(0.1, +e.durata || 0));
+  registra(); state.show.eventi.push(c); ui.sel = c.id; renderTutto(); rendiVisibile(c.t);
+}
+function elimina(id) {
+  const i = state.show.eventi.findIndex(e => e.id === id); if (i < 0) return;
+  registra(); state.show.eventi.splice(i, 1); if (ui.sel === id) ui.sel = null; renderTutto();
+  avviso('Evento eliminato. Ctrl+Z per annullare.');
+}
+
+/* ------------------------------------------------------------------ interazione con la partitura */
+let trascina = null, scorre = false;
+function tDaX(clientX) { const r = svgP.getBoundingClientRect(); return (clientX - r.left - PADL) / ui.pps; }
+function corsiaDaY(clientY) { const r = svgP.getBoundingClientRect(); const y = clientY - r.top; return corsie().L.find(c => y >= c.y && y < c.y + c.h) || null; }
+
+svgP.addEventListener('pointerdown', ev => {
+  if (ev.button !== 0) return;
+  const g = ev.target.closest('[data-id]');
+  if (g) {
+    const id = g.dataset.id, e = trova(id); if (!e) return;
+    const parte = ev.target.dataset.part === 'fine' ? 'fine' : 'corpo';
+    if (ui.sel !== id) { ui.sel = id; renderTutto(); }
+    trascina = { id, parte, x0: ev.clientX, t0: +e.t, d0: +e.durata, prima: foto(), mosso: false };
+    svgP.setPointerCapture(ev.pointerId);
+    ev.preventDefault();
+    return;
+  }
+  scorre = true;
+  if (ui.playing) pausa();
+  vaiA(tDaX(ev.clientX));
+  svgP.setPointerCapture(ev.pointerId);
+});
+svgP.addEventListener('pointermove', ev => {
+  if (trascina) {
+    const dx = ev.clientX - trascina.x0;
+    if (!trascina.mosso && Math.abs(dx) < 4) return;
+    trascina.mosso = true;
+    const e = trova(trascina.id); if (!e) return;
+    const dt = dx / ui.pps;
+    if (trascina.parte === 'fine') e.durata = Math.max(e.tipo === 'luce' ? 0 : 0.1, snapT(trascina.d0 + dt));
+    else e.t = Math.max(0, snapT(trascina.t0 + dt));
+    renderTutto();
+  } else if (scorre) vaiA(tDaX(ev.clientX));
+});
+function finePuntatore() {
+  if (trascina) {
+    if (trascina.mosso && trascina.prima !== foto()) { storia.indietro.push(trascina.prima); storia.avanti.length = 0; ui.esempio = false; salvaBozza(); renderTutto(); }
+    trascina = null;
+  }
+  scorre = false;
+}
+svgP.addEventListener('pointerup', finePuntatore);
+svgP.addEventListener('pointercancel', finePuntatore);
+svgP.addEventListener('dblclick', ev => {
+  if (ev.target.closest('[data-id]')) return;
+  const c = corsiaDaY(ev.clientY); if (!c) return;
+  const t = Math.max(0, tDaX(ev.clientX));
+  if (c.k === 'col') aggiungi('colonna', { n: c.i + 1, t });
+  else if (c.k === 'luce') aggiungi('luce', { n: c.i + 1, t });
+});
+scroller.addEventListener('wheel', ev => {
+  if (!(ev.ctrlKey || ev.metaKey)) return;
+  ev.preventDefault();
+  zoom(ev.deltaY < 0 ? 1.25 : 0.8, ev.clientX);
+}, { passive: false });
+function zoom(f, clientX) {
+  const r = scroller.getBoundingClientRect();
+  const ax = clientX != null ? clientX - r.left : scroller.clientWidth / 2;
+  const tA = (scroller.scrollLeft + ax - PADL) / ui.pps;
+  ui.adatta = false;
+  ui.pps = clamp(ui.pps * f, 0.5, 400);
+  renderPartitura();
+  scroller.scrollLeft = Math.max(0, PADL + tA * ui.pps - ax);
+}
+function adatta() { ui.adatta = true; ui.pps = ppsAdatta(); renderPartitura(); scroller.scrollLeft = 0; }
+
+/* ------------------------------------------------------------------ file */
+let spazioSalvataggio = null;
+const promessaDownload = (window.claude && typeof window.claude.use === 'function')
+  ? window.claude.use('downloads').then(ns => { spazioSalvataggio = ns; return ns; }).catch(() => null)
+  : Promise.resolve(null);
+promessaDownload.then(ns => { if (ns) $('#nota-file').replaceChildren('Salva file crea ', h('code', null, 'spettacolo.yaml.txt'), ': sulla chiavetta USB va bene anche con questo nome, oppure rinominalo in ', h('code', null, 'spettacolo.yaml'), '. Copialo insieme alla cartella ', h('code', null, 'media/'), '.'); });
+
+async function salva() {
+  fineModifica();
+  const testo = toYAML(state.show, sim);
+  const ns = await promessaDownload;
+  if (ns) {
+    try {
+      await ns.save({ filename: 'spettacolo.yaml.txt', data: testo });
+      avviso('Salvato: spettacolo.yaml.txt.');
+    } catch (err) {
+      const c = err && err.code;
+      if (c === 'declined') avviso('Salvataggio annullato.');
+      else if (c === 'rate_limited') avviso('C\'è già una richiesta di salvataggio aperta.');
+      else avviso('Qui il salvataggio non è disponibile: premi Copia e incolla il testo in un file spettacolo.yaml.', true);
+    }
+    return;
+  }
+  // Editor aperto come file sul PC: download diretto
+  const url = URL.createObjectURL(new Blob([testo], { type: 'text/yaml;charset=utf-8' }));
+  const a = h('a', { href: url, download: 'spettacolo.yaml' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  avviso('File spettacolo.yaml creato. Se non compare nei download, premi Copia.');
+}
+function copia() {
+  const testo = toYAML(state.show, sim);
+  const seleziona = () => { const r = document.createRange(); r.selectNodeContents($('#yaml-out')); const s = getSelection(); s.removeAllRanges(); s.addRange(r); };
+  try {
+    navigator.clipboard.writeText(testo).then(() => avviso('Testo YAML copiato.'), () => { seleziona(); avviso('Copia automatica non disponibile: il testo è selezionato, premi Ctrl+C.'); });
+  } catch (_) { seleziona(); avviso('Copia automatica non disponibile: il testo è selezionato, premi Ctrl+C.'); }
+}
+function apriTesto(testo, origine) {
+  if (!window.jsyaml) { avviso('Per aprire un file serve la libreria js-yaml, che si scarica da internet: controlla la connessione.', true); return false; }
+  let obj;
+  try { obj = window.jsyaml.load(testo); }
+  catch (err) { const rg = err && err.mark ? ` alla riga ${err.mark.line + 1}` : ''; avviso(`Il testo non è YAML valido${rg}: ${(err && (err.reason || err.message)) || 'errore di formato'}.`, true); return false; }
+  let res;
+  try { res = daOggetto(obj); } catch (err) { avviso(err.message, true); return false; }
+  registra();
+  state.show = res.show; ui.sel = null; ui.esempio = false; ui.t = 0;
+  dopoRipristino(); adatta();
+  avviso(`Aperto ${origine}: ${res.show.eventi.length} eventi.${res.avvisi.length ? ' ' + res.avvisi.slice(0, 3).join(' ') : ''}`);
+  return true;
+}
+function caricaVideo(file) {
+  if (!file) return;
+  if (ui.videoUrl) URL.revokeObjectURL(ui.videoUrl);
+  pausa();
+  ui.videoUrl = URL.createObjectURL(file);
+  ui.videoNome = file.name; ui.videoOK = false; ui.durVideo = null;
+  video.onloadedmetadata = () => {
+    if (!fin(video.duration) || video.duration <= 0) return;
+    ui.videoOK = true; ui.durVideo = video.duration;
+    $('#video-nome').textContent = `${file.name} · ${fmtT(video.duration)}`;
+    mostraSchermo(); riempiSpettacolo(); adatta(); renderTutto();
+    avviso(`Video caricato: ${file.name}, ${fmtT(video.duration)}.`);
+  };
+  video.onerror = () => {
+    ui.videoOK = false; ui.durVideo = null; video.hidden = true;
+    $('#video-nome').textContent = 'video non riproducibile';
+    mostraSchermo(); renderTutto();
+    avviso('Il browser non riesce ad aprire questo video. Prova una copia H.264 (vedi «Il video resta nero?»).', true);
+  };
+  video.onended = () => pausa();
+  video.src = ui.videoUrl;
+  video.load();
+}
+function caricaImmagine(file) {
+  if (!file) return;
+  if (ui.imgUrl) URL.revokeObjectURL(ui.imgUrl);
+  ui.imgUrl = URL.createObjectURL(file);
+  imgAttesa.src = ui.imgUrl;
+  video.poster = ui.imgUrl;
+  mostraSchermo();
+  if (state.show.immagine !== 'media/' + file.name) avviso(`Immagine mostrata. Nel file il percorso resta ${state.show.immagine}: correggilo se l'immagine sul Pi ha un altro nome.`);
+}
+function leggiFile(file, poi) { const r = new FileReader(); r.onload = () => poi(String(r.result)); r.onerror = () => avviso('Non riesco a leggere il file.', true); r.readAsText(file); }
+
+/* ------------------------------------------------------------------ avvisi */
+function avviso(msg, err) {
+  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (err ? ' err' : ''); t.hidden = false;
+  clearTimeout(avviso.t); avviso.t = setTimeout(() => { t.hidden = true; }, err ? 9000 : 5000);
+}
+
+/* ------------------------------------------------------------------ collegamenti */
+function collega() {
+  $('#btn-annulla').append(icona('annulla')); $('#btn-ripeti').append(icona('ripeti'));
+  $('#tr-inizio').append(icona('inizio')); aggiornaPlay();
+  const audio = () => { $('#tr-audio').replaceChildren(icona(video.muted ? 'muto' : 'audio')); $('#tr-audio').setAttribute('aria-label', video.muted ? 'Audio spento' : 'Audio acceso'); };
+  audio();
+  $('#tr-audio').onclick = () => { video.muted = !video.muted; audio(); };
+  $('#tr-play').onclick = () => (ui.playing ? pausa() : play());
+  $('#tr-inizio').onclick = () => { pausa(); vaiA(0); scroller.scrollLeft = 0; };
+  $('#tr-m1').onclick = () => { pausa(); vaiA(ui.t - 1); };
+  $('#tr-m01').onclick = () => { pausa(); vaiA(ui.t - 0.1); };
+  $('#tr-p01').onclick = () => { pausa(); vaiA(ui.t + 0.1); };
+  $('#tr-p1').onclick = () => { pausa(); vaiA(ui.t + 1); };
+  $('#add-colonna').onclick = () => aggiungi('colonna', { n: (trova(ui.sel) && trova(ui.sel).tipo === 'colonna') ? trova(ui.sel).n : 1 });
+  $('#add-colonne').onclick = () => aggiungi('colonne');
+  $('#add-luce').onclick = () => aggiungi('luce', { n: (trova(ui.sel) && trova(ui.sel).tipo === 'luce') ? trova(ui.sel).n : 1 });
+  $('#zoom-piu').onclick = () => zoom(1.5);
+  $('#zoom-meno').onclick = () => zoom(1 / 1.5);
+  $('#zoom-adatta').onclick = adatta;
+  $('#btn-annulla').onclick = annulla;
+  $('#btn-ripeti').onclick = ripeti;
+  $('#btn-salva').onclick = salva;
+  $('#btn-copia').onclick = copia;
+  $('#chip-stato').onclick = () => $('#pannello-controlli').scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+  const nuovo = $('#btn-nuovo');
+  nuovo.onclick = () => {
+    if (!nuovo.dataset.conferma) {
+      nuovo.dataset.conferma = '1'; nuovo.textContent = 'Conferma: svuota'; nuovo.classList.add('pericolo');
+      clearTimeout(nuovo.t); nuovo.t = setTimeout(() => { delete nuovo.dataset.conferma; nuovo.textContent = 'Nuovo'; nuovo.classList.remove('pericolo'); }, 4000);
+      return;
+    }
+    clearTimeout(nuovo.t); delete nuovo.dataset.conferma; nuovo.textContent = 'Nuovo'; nuovo.classList.remove('pericolo');
+    registra();
+    const v = normalizza({ nome: 'Nuovo spettacolo', corse: state.show.corse, vmax: state.show.vmax, eventi: [] });
+    state.show = v; ui.sel = null; ui.t = 0; ui.esempio = false;
+    dopoRipristino(); adatta();
+    avviso('Nuovo spettacolo: corse e velocità massima restano quelle di prima.');
+  };
+
+  $('#btn-apri').onclick = () => $('#file-yaml').click();
+  $('#file-yaml').onchange = ev => { const f = ev.target.files[0]; if (f) leggiFile(f, testo => apriTesto(testo, f.name)); ev.target.value = ''; };
+  $('#btn-incolla').onclick = () => { const p = $('#incolla'); p.hidden = !p.hidden; if (!p.hidden) $('#yaml-in').focus(); };
+  $('#btn-incolla-chiudi').onclick = () => { $('#incolla').hidden = true; };
+  $('#btn-incolla-ok').onclick = () => { if (apriTesto($('#yaml-in').value, 'il testo incollato')) { $('#incolla').hidden = true; $('#yaml-in').value = ''; } };
+
+  $('#btn-video').onclick = () => $('#file-video').click();
+  $('#file-video').onchange = ev => { caricaVideo(ev.target.files[0]); ev.target.value = ''; };
+  $('#btn-img').onclick = () => $('#file-img').click();
+  $('#file-img').onchange = ev => { caricaImmagine(ev.target.files[0]); ev.target.value = ''; };
+  $('#set-video-usa').onclick = () => { registra(); state.show.video = 'media/' + ui.videoNome; riempiSpettacolo(); renderTutto(); };
+
+  const schermo = $('#schermo');
+  schermo.addEventListener('dragover', ev => { ev.preventDefault(); schermo.classList.add('sopra'); });
+  schermo.addEventListener('dragleave', () => schermo.classList.remove('sopra'));
+  schermo.addEventListener('drop', ev => {
+    ev.preventDefault(); schermo.classList.remove('sopra');
+    const f = ev.dataTransfer && ev.dataTransfer.files[0]; if (!f) return;
+    if (f.type.startsWith('video/')) caricaVideo(f);
+    else if (f.type.startsWith('image/')) caricaImmagine(f);
+    else if (/\.(ya?ml|txt)$/i.test(f.name)) leggiFile(f, testo => apriTesto(testo, f.name));
+    else avviso('Trascina qui un video, un\'immagine o un file YAML.', true);
+  });
+
+  const tb = $('#elenco tbody');
+  tb.addEventListener('click', ev => { const tr = ev.target.closest('tr[data-id]'); if (tr) seleziona(tr.dataset.id, true); });
+  tb.addEventListener('keydown', ev => { if (ev.key !== 'Enter' && ev.key !== ' ') return; const tr = ev.target.closest('tr[data-id]'); if (tr) { ev.preventDefault(); seleziona(tr.dataset.id, true); } });
+
+  document.addEventListener('keydown', ev => {
+    const tag = (ev.target && ev.target.tagName) || '';
+    const inCampo = /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable);
+    const mod = ev.ctrlKey || ev.metaKey;
+    if (mod && !ev.altKey && (ev.key === 'z' || ev.key === 'Z')) { if (inCampo && !ev.shiftKey) return; ev.preventDefault(); ev.shiftKey ? ripeti() : annulla(); return; }
+    if (mod && (ev.key === 'y' || ev.key === 'Y')) { if (inCampo) return; ev.preventDefault(); ripeti(); return; }
+    if (inCampo || mod || ev.altKey) return;
+    if (ev.key === ' ' && !/^(BUTTON|TR|SUMMARY)$/.test(tag)) { ev.preventDefault(); ui.playing ? pausa() : play(); }
+    else if (ev.key === 'ArrowLeft') { ev.preventDefault(); pausa(); vaiA(ui.t - (ev.shiftKey ? 1 : 0.1)); rendiVisibile(ui.t); }
+    else if (ev.key === 'ArrowRight') { ev.preventDefault(); pausa(); vaiA(ui.t + (ev.shiftKey ? 1 : 0.1)); rendiVisibile(ui.t); }
+    else if (ev.key === 'Home') { pausa(); vaiA(0); scroller.scrollLeft = 0; }
+    else if ((ev.key === 'Delete' || ev.key === 'Backspace') && ui.sel) { ev.preventDefault(); elimina(ui.sel); }
+  });
+
+  let rt;
+  window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (ui.adatta) ui.pps = ppsAdatta(); renderPartitura(); }, 120); });
+}
+
+/* ------------------------------------------------------------------ avvio */
+const bozza = caricaBozza();
+state.show = bozza ? normalizza(bozza.show) : esempio();
+ui.esempio = !bozza;
+costruisciSpettacolo();
+costruisciPlastico();
+costruisciEtichette();
+collega();
+sim = simula(state.show, null);
+ui.pps = ppsAdatta();
+renderTutto();
+mostraSchermo();
+if (bozza) avviso(`Ripresa la bozza salvata in questo browser (${new Date(bozza.quando).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}).`);
+
+// per le prove automatiche
+window.__editor = { state, ui, toYAML: () => toYAML(state.show, sim), apriTesto, aggiungi, simula: () => sim, seleziona, annulla, ripeti };
+})();
+</script>
+
+</body>
+</html>

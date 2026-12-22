@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 700" width="960" height="700" font-family="Archivo, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Collegamenti: 4 LED della scenografia su FAN0-FAN3, luce del pulsante su FAN4, contatto del pulsante sul Pi</title>
+  <rect x="0" y="0" width="960" height="700" fill="#ffffff"/>
+
+  <text x="24" y="38" font-size="20" font-weight="600" fill="#1d1a1b">Luci della scenografia e pulsante luminoso</text>
+  <text x="24" y="62" font-size="13" fill="#575153">LED 1-4 su FAN0-FAN3, luce del pulsante su FAN4, tutte con il jumper a 12V · il contatto del pulsante resta sul Pi (GPIO17)</text>
+
+  <!-- ===================== Raspberry Pi ===================== -->
+  <rect x="64" y="84" width="200" height="200" rx="8" fill="#f4f3f3" stroke="#8a8385" stroke-width="1.25"/>
+  <text x="80" y="108" font-size="14" font-weight="600" fill="#1d1a1b">Raspberry Pi 4</text>
+  <text x="80" y="124" font-size="11.5" fill="#575153">connettore GPIO, pin 1-12</text>
+  <!-- pin: dispari a sinistra, pari a destra -->
+  <g stroke="#8a8385" stroke-width="1">
+    <rect x="104" y="132" width="12" height="12" fill="#ffffff"/>
+    <circle cx="134" cy="138" r="6" fill="#ffffff"/>
+    <circle cx="110" cy="160" r="6" fill="#ffffff"/>
+    <circle cx="134" cy="160" r="6" fill="#ffffff"/>
+    <circle cx="110" cy="182" r="6" fill="#ffffff"/>
+    <circle cx="134" cy="182" r="6" fill="#ffffff"/>
+    <circle cx="110" cy="204" r="6" fill="#ffffff"/>
+    <circle cx="134" cy="204" r="6" fill="#ffffff"/>
+    <circle cx="110" cy="226" r="6" fill="#222222"/>
+    <circle cx="134" cy="226" r="6" fill="#ffffff"/>
+    <circle cx="110" cy="248" r="6" fill="#1565c0"/>
+    <circle cx="134" cy="248" r="6" fill="#ffffff"/>
+  </g>
+  <text x="96" y="142" font-size="10.5" fill="#575153" text-anchor="end">1</text>
+  <text x="150" y="230" font-size="12" font-weight="600" fill="#1d1a1b">pin 9 · GND</text>
+  <text x="150" y="252" font-size="12" font-weight="600" fill="#1d1a1b">pin 11 · GPIO17</text>
+
+  <!-- ===================== Octopus ===================== -->
+  <rect x="560" y="84" width="376" height="392" rx="8" fill="#f4f3f3" stroke="#8a8385" stroke-width="1.25"/>
+  <text x="580" y="108" font-size="14" font-weight="600" fill="#1d1a1b">BTT Octopus V1.1 · uscite ventola</text>
+  <text x="580" y="124" font-size="11.5" fill="#575153">+ sempre alimentato, − acceso e spento dalla Octopus</text>
+
+  <!-- righe FAN: y centrale 152, 208, 264, 320, 376, 432 -->
+  <g font-size="12">
+    <!-- FAN0 -->
+    <rect x="552" y="138" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="148" font-size="10" text-anchor="middle" fill="#c62828">+</text>
+    <rect x="552" y="154" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="164" font-size="10" text-anchor="middle" fill="#222222">−</text>
+    <rect x="588" y="142" width="46" height="20" rx="10" fill="#e5f4e4" stroke="#0a8a0a"/><text x="611" y="156" text-anchor="middle" font-weight="600" fill="#0a5c0a">12V</text>
+    <text x="650" y="150" font-weight="600" fill="#1d1a1b">FAN0</text><text x="650" y="165" font-size="11.5" fill="#575153">LED 1 · PA8</text>
+    <!-- FAN1 -->
+    <rect x="552" y="194" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="204" font-size="10" text-anchor="middle" fill="#c62828">+</text>
+    <rect x="552" y="210" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="220" font-size="10" text-anchor="middle" fill="#222222">−</text>
+    <rect x="588" y="198" width="46" height="20" rx="10" fill="#e5f4e4" stroke="#0a8a0a"/><text x="611" y="212" text-anchor="middle" font-weight="600" fill="#0a5c0a">12V</text>
+    <text x="650" y="206" font-weight="600" fill="#1d1a1b">FAN1</text><text x="650" y="221" font-size="11.5" fill="#575153">LED 2 · PE5</text>
+    <!-- FAN2 -->
+    <rect x="552" y="250" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="260" font-size="10" text-anchor="middle" fill="#c62828">+</text>
+    <rect x="552" y="266" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="276" font-size="10" text-anchor="middle" fill="#222222">−</text>
+    <rect x="588" y="254" width="46" height="20" rx="10" fill="#e5f4e4" stroke="#0a8a0a"/><text x="611" y="268" text-anchor="middle" font-weight="600" fill="#0a5c0a">12V</text>
+    <text x="650" y="262" font-weight="600" fill="#1d1a1b">FAN2</text><text x="650" y="277" font-size="11.5" fill="#575153">LED 3 · PD12 (TIM4)</text>
+    <!-- FAN3 -->
+    <rect x="552" y="306" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="316" font-size="10" text-anchor="middle" fill="#c62828">+</text>
+    <rect x="552" y="322" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="332" font-size="10" text-anchor="middle" fill="#222222">−</text>
+    <rect x="588" y="310" width="46" height="20" rx="10" fill="#e5f4e4" stroke="#0a8a0a"/><text x="611" y="324" text-anchor="middle" font-weight="600" fill="#0a5c0a">12V</text>
+    <text x="650" y="318" font-weight="600" fill="#1d1a1b">FAN3</text><text x="650" y="333" font-size="11.5" fill="#575153">LED 4 · PD13 (TIM4)</text>
+    <!-- FAN4 -->
+    <rect x="552" y="362" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="372" font-size="10" text-anchor="middle" fill="#c62828">+</text>
+    <rect x="552" y="378" width="16" height="12" rx="2" fill="#ffffff" stroke="#8a8385"/><text x="560" y="388" font-size="10" text-anchor="middle" fill="#222222">−</text>
+    <rect x="588" y="366" width="46" height="20" rx="10" fill="#e5f4e4" stroke="#0a8a0a"/><text x="611" y="380" text-anchor="middle" font-weight="600" fill="#0a5c0a">12V</text>
+    <text x="650" y="374" font-weight="600" fill="#1d1a1b">FAN4</text><text x="650" y="389" font-size="11.5" fill="#575153">luce del pulsante · PD14 (TIM4)</text>
+    <!-- FAN5 -->
+    <rect x="552" y="418" width="16" height="12" rx="2" fill="#ffffff" stroke="#c8c1c2"/><text x="560" y="428" font-size="10" text-anchor="middle" fill="#8a8385">+</text>
+    <rect x="552" y="434" width="16" height="12" rx="2" fill="#ffffff" stroke="#c8c1c2"/><text x="560" y="444" font-size="10" text-anchor="middle" fill="#8a8385">−</text>
+    <text x="650" y="430" font-weight="600" fill="#8a8385">FAN5</text><text x="650" y="445" font-size="11.5" fill="#8a8385">libera (riserva)</text>
+  </g>
+
+  <!-- ===================== LED della scenografia ===================== -->
+  <g font-size="12">
+    <!-- LED 1 -->
+    <circle cx="430" cy="152" r="13" fill="#fff4cc" stroke="#d99200" stroke-width="1.5"/><circle cx="430" cy="152" r="5" fill="#e09a00"/>
+    <text x="408" y="148" text-anchor="end" font-weight="600" fill="#1d1a1b">LED 1</text><text x="408" y="163" text-anchor="end" font-size="11.5" fill="#575153">eagle eye 12 V</text>
+    <!-- LED 2 -->
+    <circle cx="430" cy="208" r="13" fill="#fff4cc" stroke="#d99200" stroke-width="1.5"/><circle cx="430" cy="208" r="5" fill="#e09a00"/>
+    <text x="408" y="204" text-anchor="end" font-weight="600" fill="#1d1a1b">LED 2</text><text x="408" y="219" text-anchor="end" font-size="11.5" fill="#575153">eagle eye 12 V</text>
+    <!-- LED 3 -->
+    <circle cx="430" cy="264" r="13" fill="#fff4cc" stroke="#d99200" stroke-width="1.5"/><circle cx="430" cy="264" r="5" fill="#e09a00"/>
+    <text x="408" y="260" text-anchor="end" font-weight="600" fill="#1d1a1b">LED 3</text><text x="408" y="275" text-anchor="end" font-size="11.5" fill="#575153">eagle eye 12 V</text>
+    <!-- LED 4 -->
+    <circle cx="430" cy="320" r="13" fill="#fff4cc" stroke="#d99200" stroke-width="1.5"/><circle cx="430" cy="320" r="5" fill="#e09a00"/>
+    <text x="408" y="316" text-anchor="end" font-weight="600" fill="#1d1a1b">LED 4</text><text x="408" y="331" text-anchor="end" font-size="11.5" fill="#575153">eagle eye 12 V</text>
+  </g>
+  <!-- fili dei LED: rosso al +, nero al − -->
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M441 145 H552" stroke="#c62828"/><path d="M441 159 H552" stroke="#222222"/>
+    <path d="M441 201 H552" stroke="#c62828"/><path d="M441 215 H552" stroke="#222222"/>
+    <path d="M441 257 H552" stroke="#c62828"/><path d="M441 271 H552" stroke="#222222"/>
+    <path d="M441 313 H552" stroke="#c62828"/><path d="M441 327 H552" stroke="#222222"/>
+  </g>
+  <text x="496" y="139" text-anchor="middle" font-size="10.5" fill="#c62828">rosso +</text>
+  <text x="496" y="173" text-anchor="middle" font-size="10.5" fill="#222222">nero −</text>
+
+  <!-- ===================== Pulsante luminoso ===================== -->
+  <circle cx="232" cy="376" r="40" fill="#eeeeee" stroke="#8a8385" stroke-width="1.5"/>
+  <circle cx="232" cy="376" r="28" fill="#ffffff" stroke="#8a8385" stroke-width="1.25"/>
+  <circle cx="232" cy="376" r="31" fill="none" stroke="#e09a00" stroke-width="3" opacity="0.85"/>
+  <text x="232" y="318" text-anchor="middle" font-size="14" font-weight="600" fill="#1d1a1b">Pulsante luminoso</text>
+  <!-- morsetti del LED -->
+  <path d="M272 376 H292" stroke="#8a8385" stroke-width="1.25"/>
+  <rect x="292" y="358" width="40" height="36" rx="4" fill="#f4f3f3" stroke="#8a8385"/>
+  <text x="302" y="372" font-size="11" font-weight="600" fill="#c62828">+</text>
+  <text x="302" y="389" font-size="11" font-weight="600" fill="#222222">−</text>
+  <text x="312" y="412" text-anchor="middle" font-size="11.5" fill="#575153">LED 12-24 V</text>
+  <!-- fili del LED del pulsante verso FAN4 -->
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M332 368 H552" stroke="#c62828"/>
+    <path d="M332 384 H552" stroke="#222222"/>
+  </g>
+  <!-- morsetti del contatto -->
+  <path d="M232 416 V428" stroke="#8a8385" stroke-width="1.25"/>
+  <rect x="196" y="428" width="72" height="22" rx="4" fill="#f4f3f3" stroke="#8a8385"/>
+  <text x="214" y="443" text-anchor="middle" font-size="11" font-weight="600" fill="#1565c0">NO</text>
+  <text x="250" y="443" text-anchor="middle" font-size="11" font-weight="600" fill="#222222">C</text>
+  <text x="280" y="443" font-size="11.5" fill="#575153">contatto (come nella prova del pulsante)</text>
+  <!-- fili del contatto verso il Pi -->
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M214 450 V470 H52 V248 H104" stroke="#1565c0"/>
+    <path d="M250 450 V484 H40 V226 H104" stroke="#222222"/>
+  </g>
+  <text x="60" y="465" font-size="10.5" fill="#1565c0">GPIO17</text>
+  <text x="60" y="498" font-size="10.5" fill="#222222">GND</text>
+
+  <!-- ===================== Note ===================== -->
+  <rect x="24" y="520" width="912" height="160" rx="8" fill="#fbf7f8" stroke="#c8c1c2"/>
+  <text x="44" y="546" font-size="13" font-weight="600" fill="#1d1a1b">Prima di collegare</text>
+  <g font-size="12.5" fill="#1d1a1b">
+    <text x="44" y="570">1. Tutto a scheda spenta: 24 V staccati.</text>
+    <text x="44" y="592">2. Jumper di tensione di FAN0-FAN4 su 12V. Mai V_FUSED con i LED eagle eye: sarebbero 24 V e li bruceresti.</text>
+    <text x="44" y="614">3. Il LED del pulsante va da 12 a 24 V: a 12V basta. Se ti sembra debole, puoi spostare solo il jumper di FAN4 su V_FUSED (24 V).</text>
+    <text x="44" y="636">4. Controlla + e − sulla serigrafia di ogni porta FAN; misura 12 V sul + prima di collegare il LED.</text>
+    <text x="44" y="658">5. I fili del LED del pulsante non devono mai toccare i pin del Pi (3,3 V). FAN6 e FAN7 sono sempre accese: non usarle.</text>
+  </g>
+</svg>
