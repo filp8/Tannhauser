@@ -75,6 +75,7 @@ class Finti:
         self.uptime = 100
         self.vivo = True
         self.cavo = [True]          # la porta c'e'? l'ultimo valore resta
+        self.schermo = [True]       # lo schermo e' acceso? l'ultimo valore resta
         for nome in ("prepara", "a_riposo", "rappresenta"):
             monkeypatch.setattr(regia, nome, lambda *a, _n=nome, **k: self.fai(_n))
         monkeypatch.setattr(regia, "mostra_attesa", lambda *a: self.fai("immagine"))
@@ -94,6 +95,9 @@ class Finti:
 
     def collegata(self, porta):
         return self.cavo.pop(0) if len(self.cavo) > 1 else self.cavo[0]
+
+    def schermo_acceso(self):
+        return self.schermo.pop(0) if len(self.schermo) > 1 else self.schermo[0]
 
     # Octopus
     def pulsante(self, valore, ms=0):
@@ -146,7 +150,7 @@ def gira(finti):
         m = Registrato(SPETTACOLO, cfg, FintoPulsante(pressioni, vuote),
                         apri_octopus=lambda: finti.fai("apri octopus") and finti,
                         apri_player=lambda: finti.fai("apri player") and finti,
-                        manutenzione=manutenzione)
+                        manutenzione=manutenzione, schermo_acceso=finti.schermo_acceso)
         with pytest.raises(Basta):
             m.gira()
         return m
@@ -248,6 +252,40 @@ def test_all_accensione_aspetta_la_octopus(gira, finti):
     m = gira(0)
     assert m.storia == ["PREPARAZIONE", "ATTESA"]
     assert finti.diario.count("dormi 1") == 3 and finti.diario.index("immagine") < finti.diario.index("dormi 1")
+
+
+def test_schermo_che_si_accende_dopo_il_pi(gira, finti):
+    """Al museo tutto si accende insieme e un televisore puo' essere piu' lento del Pi."""
+    finti.schermo = [False] * 40 + [True]
+    m = gira(1)
+    assert m.storia == ["PREPARAZIONE", *GIRO, "ATTESA"]
+    assert finti.diario.count("dormi 1") >= 39
+    assert finti.diario.index("dormi 1") < finti.diario.index("apri player")
+
+
+def test_schermo_spento_e_riacceso_in_attesa(gira, finti):
+    finti.schermo = [True, True, True, False, False, False, True]
+    m = gira(1, vuote=6)
+    assert m.storia == ["PREPARAZIONE", *GIRO, "ATTESA"]        # non e' un guasto
+    assert finti.diario.count("apri player") == 2               # mpv nuovo, per ridare il segnale
+    riaperto = finti.indici("apri player")[1]
+    assert "luce 0" in finti.diario[:riaperto]                  # intanto il pulsante non invita a premere
+    assert finti.diario[riaperto + 1] == "immagine" and "luce respira" in finti.diario[riaperto:]
+
+
+def test_schermo_spento_durante_un_guasto(gira, finti):
+    """Senza schermo non si puo' mostrare la manutenzione, ma il recupero va avanti."""
+    finti.guasti["rappresenta"] = [OctopusError("disturbo")]
+    m = gira(1)
+    assert "ERRORE" in m.storia and m.storia[-1] == "ATTESA"
+
+
+def test_fermo_mostra_la_manutenzione_quando_lo_schermo_torna(gira, finti):
+    finti.guasti["prepara"] = [regia.ErroreRegia("filo staccato")] * 10
+    finti.guasti["manutenzione"] = [None, None, None, ErrorePlayer("mpv si e' chiuso")]
+    m = gira(0)
+    assert m.storia[-1] == "FERMO"
+    assert finti.diario.count("manutenzione") == 5
 
 
 def test_octopus_appena_riattaccata_che_non_risponde_subito(gira, finti):
@@ -429,6 +467,42 @@ def test_servizio_con_un_file_sbagliato_resta_fermo(tmp_path):
     arrivati = list(messaggi())
     assert "STATUS=FERMO" in arrivati and arrivati.count("WATCHDOG=1") >= 2
     assert "manca video" in p.stderr.read()
+
+
+def test_file_sbagliato_l_errore_si_legge_sullo_schermo(monkeypatch):
+    """Al museo non c'e' rete: chi cambia la scenografia deve capire dallo schermo cosa correggere."""
+    scritto = []
+
+    class Schermo:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def attesa(self, immagine=None):
+            scritto.append(immagine)
+
+        def scrivi(self, testo):
+            scritto.append(testo)
+
+    def basta(secondi):
+        raise Basta
+
+    monkeypatch.setattr(museo, "dormi", basta)
+    monkeypatch.setattr(museo, "schermo_collegato", lambda: True)
+    errore = timeline.ErroreSpettacolo("spettacolo.yaml", [(26, "colonna: n deve essere da 1 a 6, non 7")])
+    with pytest.raises(Basta):
+        museo.resta_fermo(errore, Schermo)
+    assert scritto[0] is None
+    assert "riga 26: colonna: n deve essere da 1 a 6, non 7" in scritto[1]
+
+
+def test_video_che_manca_e_un_errore_da_correggere(tmp_path, monkeypatch):
+    monkeypatch.delenv("NOTIFY_SOCKET", raising=False)
+    (tmp_path / "s.yaml").write_text("spettacolo: {nome: x, video: media/atto1.mp4}\neventi: []\n")
+    with pytest.raises(SystemExit, match="non trovo il video media/atto1.mp4"):
+        museo.main([str(tmp_path / "s.yaml"), "--tastiera"])
 
 
 def test_da_terminale_con_un_file_sbagliato_esce(tmp_path, monkeypatch):

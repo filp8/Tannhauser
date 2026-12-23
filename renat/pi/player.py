@@ -28,6 +28,7 @@ import socket
 import subprocess
 import time
 from collections import deque
+from pathlib import Path
 
 OPZIONI = (
     "--idle=yes",                       # resta acceso senza niente da riprodurre
@@ -45,6 +46,18 @@ OPZIONI = (
     "--msg-level=all=warn",             # solo avvisi ed errori, nel terminale o nel journal
 )
 TEMPO_APERTURA = 10.0                   # s al massimo per avviare mpv o aprire un file
+
+
+PRESE_VIDEO = "/sys/class/drm"
+
+
+def schermo_collegato(cartella=PRESE_VIDEO):
+    """True se a una presa video c'e' uno schermo acceso, o se non si puo' sapere.
+
+    Senza schermo mpv non puo' partire.
+    """
+    stati = [p.read_text().strip() for p in Path(cartella).glob("card*-*/status")]
+    return not stati or "connected" in stati
 
 
 HZ_PREFERITI = ("50.00", "60.00")       # poi qualunque altro in Full HD
@@ -159,6 +172,12 @@ class Player:
             if time.monotonic() > scadenza:
                 raise ErrorePlayer(f"{self._video}: mpv non dice a che punto e' il video")
             time.sleep(0.005)
+
+    def scrivi(self, testo):
+        """Scrive un testo sullo schermo, sopra a quello che c'e', finche' non se ne scrive un altro."""
+        for nome, valore in (("osd-level", 1), ("osd-font-size", 26), ("osd-margin-x", 70), ("osd-margin-y", 70),
+                             ("osd-msg1", testo.replace("$", "$$"))):
+            self._comando("set_property", nome, valore)
 
     def proprieta(self, nome):
         """Una proprieta' di mpv (es. "frame-drop-count"), None se non disponibile."""

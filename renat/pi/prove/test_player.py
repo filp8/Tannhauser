@@ -15,7 +15,7 @@ PI = Path(__file__).resolve().parents[1]
 FINTO = Path(__file__).with_name("finto_mpv.py")
 sys.path.insert(0, str(PI))
 
-from player import ErrorePlayer, Player, scegli_modo  # noqa: E402
+from player import ErrorePlayer, Player, scegli_modo, schermo_collegato  # noqa: E402
 
 
 @pytest.fixture
@@ -231,6 +231,26 @@ def test_uno_schermo_4k_si_usa_in_full_hd(registro, monkeypatch):
     with Player(programma=str(FINTO)):
         pass
     assert "--drm-mode=1920x1080@50.00" in registro()[0]["argomenti"]
+
+
+def test_scrive_un_testo_sullo_schermo(player, registro):
+    player.scrivi("riga 3: costa 5$ {davvero}")
+    comandi = [c for c in registro()[1:] if isinstance(c, list) and c[0] == "set_property"]
+    assert ["set_property", "osd-level", 1] in comandi
+    assert comandi[-1] == ["set_property", "osd-msg1", "riga 3: costa 5$$ {davvero}"]  # $ e' speciale
+
+
+@pytest.mark.parametrize("prese, atteso", [
+    ({"card1-HDMI-A-1": "connected", "card1-HDMI-A-2": "disconnected", "card1-Writeback-1": "unknown"}, True),
+    ({"card1-HDMI-A-1": "disconnected", "card1-HDMI-A-2": "connected"}, True),
+    ({"card1-HDMI-A-1": "disconnected", "card1-HDMI-A-2": "disconnected", "card1-Writeback-1": "unknown"}, False),
+    ({}, True),                         # non si sa: si prova lo stesso
+])
+def test_schermo_collegato(tmp_path, prese, atteso):
+    for nome, stato in prese.items():
+        (tmp_path / nome).mkdir()
+        (tmp_path / nome / "status").write_text(stato + "\n")
+    assert schermo_collegato(tmp_path) is atteso
 
 
 def test_un_immagine_sola_non_resta_in_coda(player, registro):

@@ -36,7 +36,7 @@ import regia
 import servizio
 import timeline
 from octopus import OctopusError
-from player import ErrorePlayer, Player
+from player import ErrorePlayer, Player, schermo_collegato
 from pulsante import ErrorePulsante, Pulsante, Tastiera
 
 GIRO = 0.05                 # s tra due letture del pulsante
@@ -45,6 +45,7 @@ COLLEGAMENTI = 3            # tentativi di aprire la Octopus prima di dichiarare
 RIPROVA = 5                 # s prima di ogni recupero
 TENTATIVI = 3               # recuperi di fila, poi serve una persona
 ATTESA_AVVIO = 30           # s all'accensione, se il Pi parte prima della Octopus
+ASSESTAMENTO = 3            # s: appena acceso, uno schermo ci mette un momento a dire che modi ha
 SANO = 600                  # s di attesa senza guasti dopo cui i tentativi ripartono da zero
 RESPIRO = 3000              # ms, luce del pulsante in attesa
 GIORNI_LOG = 30             # un file al giorno
@@ -78,13 +79,15 @@ def schermata_di_manutenzione(player, immagine):
 
 
 class Museo:
-    def __init__(self, spettacolo, cfg, pulsante, apri_octopus, apri_player, manutenzione=None):
+    def __init__(self, spettacolo, cfg, pulsante, apri_octopus, apri_player, manutenzione=None,
+                 schermo_acceso=lambda: True):
         self.spettacolo = spettacolo
         self.cfg = cfg
         self.pulsante = pulsante
         self._apri_octopus = apri_octopus
         self._apri_player = apri_player
         self._manutenzione = manutenzione       # immagine per lo stato ERRORE
+        self._schermo_acceso = schermo_acceso
         self.oct = None
         self.player = None
         self.guasti = 0                 # di fila, senza uno spettacolo riuscito in mezzo
@@ -109,15 +112,15 @@ class Museo:
             self._spegni()
 
     def _entra(self, stato):
-        log.info(stato)
         servizio.stato(stato)
+        log.info(stato)
 
     # -- funzionamento normale ----------------------------------------------------
 
     def _prepara(self):
         self._entra("PREPARAZIONE")
         if self.player is None:
-            self.player = self._apri_player()
+            self._accendi_schermo()
         if self.guasti == 0:
             regia.mostra_attesa(self.player, self.spettacolo)
         if self.oct is None:
@@ -132,6 +135,22 @@ class Museo:
         self._homing()
         self._uptime = 0
         regia.mostra_attesa(self.player, self.spettacolo)
+
+    def _accendi_schermo(self):
+        """Apre mpv, aspettando lo schermo se e' ancora spento: non e' un guasto."""
+        if not self._schermo_acceso():
+            log.warning("schermo spento o scollegato: aspetto che si accenda")
+            while not self._schermo_acceso():
+                if self.oct is not None:
+                    self.oct.attendi(0)
+                dormi(1)
+            log.info("schermo acceso")
+            dormi(ASSESTAMENTO)
+        self.player = self._apri_player()
+
+    def _chiudi_player(self):
+        self.player.close()
+        self.player = None
 
     def _collega(self):
         """Appena riattaccata, la Octopus a volte non risponde al primo colpo: non e' un guasto."""
@@ -155,12 +174,17 @@ class Museo:
         self.pulsante.azzera()
         inizio = time.monotonic()
         while not self.pulsante.premuto():
-            self._veglia()
+            if self._veglia():
+                self.oct.pulsante_respiro(RESPIRO)
+                self.pulsante.azzera()
             if self.guasti and time.monotonic() - inizio > SANO:
                 self.guasti = 0
 
     def _veglia(self):
-        """Un momento senza fare niente, controllando che ci siano ancora tutti."""
+        """Un momento senza fare niente, controllando che ci siano ancora tutti.
+
+        Restituisce True se nel frattempo lo schermo si e' spento ed e' tornato.
+        """
         self.oct.attendi(GIRO)
         self.player.tempo()             # ErrorePlayer se mpv si e' chiuso
         if time.monotonic() >= self._prossimo_controllo:
@@ -170,6 +194,13 @@ class Museo:
                 raise regia.ErroreRegia("la Octopus si e' riavviata "
                                         f"(causa: {stato.get('reset', 'sconosciuta')})")
             self._uptime = stato["uptime"]
+            if not self._schermo_acceso():
+                self.oct.pulsante(0)
+                self._chiudi_player()   # uno nuovo ridara' il segnale allo schermo
+                self._accendi_schermo()
+                regia.mostra_attesa(self.player, self.spettacolo)
+                return True
+        return False
 
     def _rappresenta(self):
         self._entra("SPETTACOLO")
@@ -182,9 +213,8 @@ class Museo:
         except ErrorePlayer as e:
             # Colonne e luci sono gia' a riposo: basta un mpv nuovo
             log.error("spettacolo %d interrotto: %s", self.spettacoli, e)
-            self.player.close()
-            self.player = None
-            self.player = self._apri_player()
+            self._chiudi_player()
+            self._accendi_schermo()
             regia.mostra_attesa(self.player, self.spettacolo)
             return
         self.guasti = 0
@@ -213,6 +243,8 @@ class Museo:
             log.critical("%d recuperi falliti: spegnere, aspettare 10 secondi e riaccendere", TENTATIVI)
             while True:
                 dormi(RIPROVA)
+                if self.player is None:         # lo schermo era spento, o mpv si era chiuso
+                    self._mostra_manutenzione()
         dormi(RIPROVA)
         if not octopus_collegata(self.cfg["porta"]):
             log.error("Octopus scollegata o spenta: aspetto che torni")
@@ -232,6 +264,8 @@ class Museo:
         self.oct = None
 
     def _mostra_manutenzione(self):
+        if self.player is None and not self._schermo_acceso():
+            return
         try:
             if self.player is None:
                 self.player = self._apri_player()
@@ -239,8 +273,7 @@ class Museo:
         except ErrorePlayer as e:
             log.warning("schermata di manutenzione: %s", e)
             if self.player is not None:
-                self.player.close()
-                self.player = None
+                self._chiudi_player()
 
     def _spegni(self):
         if self.oct is not None:
@@ -257,18 +290,24 @@ class Museo:
         self.pulsante.close()
 
 
-def resta_fermo(errore, apri_player, manutenzione):
-    """Per il servizio: se uscisse, systemd lo rilancerebbe con lo stesso errore."""
+def resta_fermo(errore, apri_player):
+    """Per il servizio, quando i file sono sbagliati: scrive sullo schermo cosa correggere.
+
+    Al museo non c'e' rete, e se uscisse systemd lo rilancerebbe con lo stesso errore.
+    """
     log.critical("FERMO: %s", errore)
     servizio.stato("FERMO")
-    try:
-        with apri_player() as player:
-            schermata_di_manutenzione(player, manutenzione)
-            while True:
-                dormi(RIPROVA)
-    except ErrorePlayer as e:
-        log.warning("schermata di manutenzione: %s", e)
     while True:
+        if schermo_collegato():
+            try:
+                with apri_player() as player:
+                    player.attesa(None)
+                    player.scrivi(f"IL PLASTICO NON PUO' PARTIRE\n\n{errore}\n\nSpegnere, correggere i file "
+                                  "sulla microSD e riaccendere.")
+                    while schermo_collegato():
+                        dormi(RIPROVA)
+            except ErrorePlayer as e:
+                log.warning("schermata di manutenzione: %s", e)
         dormi(RIPROVA)
 
 
@@ -310,10 +349,14 @@ def main(argv=None):
     try:
         cfg = config.carica()
         s = timeline.carica(args.spettacolo, cfg["corse"])
+        if not args.senza_video and not s.video.is_file():
+            raise timeline.ErroreSpettacolo(args.spettacolo, [
+                (riga, f"non trovo il video {testo.removeprefix('non trovo ')}") for riga, testo in s.avvisi
+                if testo.endswith(s.video.name)] or [(None, f"non trovo il video {s.video}")])
         pulsante = Tastiera() if args.tastiera else Pulsante(cfg["pulsante_gpio"])
     except (timeline.ErroreSpettacolo, config.ErroreConfig, ErrorePulsante) as e:
         if servizio.attivo():
-            resta_fermo(e, apri_player, manutenzione)
+            resta_fermo(e, apri_player)
         raise SystemExit(f"ERRORE: {e}")
     log.info("%s: %d eventi, l'ultimo finisce a %g s", s.nome, len(s.eventi), s.fine)
     for riga, testo in s.avvisi:
@@ -321,7 +364,8 @@ def main(argv=None):
 
     museo = Museo(s, cfg, pulsante, lambda: config.collega()[0],
                   (lambda: regia.Orologio(s.fine + 1)) if args.senza_video else apri_player,
-                  manutenzione)
+                  manutenzione,
+                  (lambda: True) if args.senza_video else schermo_collegato)
     try:
         museo.gira()
     except KeyboardInterrupt:

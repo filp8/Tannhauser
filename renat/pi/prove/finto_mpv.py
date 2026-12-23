@@ -91,6 +91,8 @@ class FintoMpv:
             self.manda(request_id=id_, error="success")
             if self.file is not None:
                 self.fine("stop")
+        elif comando == "set_property":
+            self.manda(request_id=id_, error="success")
         else:
             self.manda(request_id=id_, error="invalid parameter")
 
