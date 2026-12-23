@@ -2,12 +2,14 @@
 // simulati (passi, finecorsa MIN con isteresi, battute) e la seriale
 // su una pseudo-tty. Il tempo puo' scorrere piu' veloce (--scala).
 //
-// Uso: octosim --link /tmp/octopus --scala 1 [--col c:L:p0[:nm][:inv]] ...
+// Uso: octosim --link /tmp/octopus --scala 1 [--giro us] [--col c:L:p0[:nm][:inv]] ...
 //   c  colonna 1..6, L distanza dal punto di intervento del MIN alla battuta
 //   in alto (passi), p0 posizione iniziale del carrello (passi dal MIN),
 //   nm finecorsa MIN non collegato (legge sempre premuto, come un NC con il
 //   filo staccato), inv motore cablato al contrario.
 // Oltre le battute (MIN - 400, L) il carrello non si muove e conta un "urto".
+//   giro  durata minima di un giro di loop(): il PC e' molto piu' veloce della
+//   scheda, e senza questa attesa i passi non sono mai in ritardo.
 // Righe "#SIM ..." sulla seriale sono comandi al simulatore, non al firmware.
 #include <fcntl.h>
 #include <pty.h>
@@ -35,6 +37,7 @@ uint32_t sim_flag_reset = RCC_FLAG_PORRST | RCC_FLAG_PINRST;
 const PinMap PinMap_PWM[1] = {{0}};
 
 static double scala = 1.0;
+static double giro = 0;               // s
 static std::chrono::steady_clock::time_point t0;
 static int fd_master = -1;
 static std::mt19937 rng(12345);
@@ -225,6 +228,7 @@ int main(int argc, char **argv) {
     std::string a = argv[i];
     if (a == "--link" && i + 1 < argc) link = argv[++i];
     else if (a == "--scala" && i + 1 < argc) scala = atof(argv[++i]);
+    else if (a == "--giro" && i + 1 < argc) giro = atof(argv[++i]) / 1e6;
     else if (a == "--col" && i + 1 < argc) {
       int c; long L, p0; char resto[32] = "";
       if (sscanf(argv[++i], "%d:%ld:%ld%31s", &c, &L, &p0, resto) >= 3 && c >= 1 && c <= 6) {
@@ -246,5 +250,10 @@ int main(int argc, char **argv) {
   fprintf(stderr, "SIM pronto su %s (%s), scala %.1f\n", link, nome, scala);
   t0 = std::chrono::steady_clock::now();
   setup();
-  for (;;) loop();
+  for (;;) {
+    double fine = tempo_s() + giro;
+    loop();
+    while (tempo_s() < fine) {
+    }
+  }
 }

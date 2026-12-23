@@ -134,7 +134,7 @@
 // ---------------------------------------------------------------------------
 // Configurazione
 // ---------------------------------------------------------------------------
-const char FW_VERSION[] = "octopus_colonne 3.0";
+const char FW_VERSION[] = "octopus_colonne 3.1";
 
 const uint8_t N_COLONNE = 6;
 const uint8_t TUTTE     = (1 << N_COLONNE) - 1;   // maschera di tutte le colonne
@@ -393,13 +393,63 @@ CodaUscita out;
 // ---------------------------------------------------------------------------
 // Stato delle colonne
 // ---------------------------------------------------------------------------
-AccelStepper motore[N_COLONNE] = {
-  AccelStepper(AccelStepper::DRIVER, PF13, PF12),
-  AccelStepper(AccelStepper::DRIVER, PG0,  PG1),
-  AccelStepper(AccelStepper::DRIVER, PF11, PG3),
-  AccelStepper(AccelStepper::DRIVER, PG4,  PC1),
-  AccelStepper(AccelStepper::DRIVER, PF9,  PF10),
-  AccelStepper(AccelStepper::DRIVER, PC13, PF0),
+// AccelStepper conta ogni intervallo dal passo precedente com'e' avvenuto, cioe'
+// con il ritardo del giro di loop: i ritardi si sommano e i movimenti lunghi
+// finivano fino a un secondo dopo. Qui il ritardo di ogni passo si toglie
+// dall'attesa del successivo, quindi non si accumula.
+class Motore : public AccelStepper {
+ public:
+  using AccelStepper::AccelStepper;
+
+ protected:
+  void step(long passo) override {
+    istante = micros();
+    passoFatto = true;
+    AccelStepper::step(passo);
+  }
+
+  // Chiamata da run() dopo ogni passo, e da moveTo(), stop()... senza un passo
+  unsigned long computeNewSpeed() override {
+    if (speed() == 0) {                 // partenza da fermo
+      inMarcia = false;
+      passoFatto = false;
+    }
+    if (passoFatto) {
+      passoFatto = false;
+      ritardo = inMarcia ? ritardo + (float)(istante - precedente) - intervallo : 0;
+      precedente = istante;
+      inMarcia = true;
+    }
+    AccelStepper::computeNewSpeed();
+    if (_stepInterval == 0) {
+      inMarcia = false;                 // arrivato
+      return 0;
+    }
+    intervallo = 1e6f / fabsf(speed());
+    if (inMarcia) {
+      // Recupera un po' alla volta: mai due passi troppo vicini
+      float attesa = intervallo - ritardo;
+      _stepInterval = (unsigned long)(attesa > 0.75f * intervallo ? attesa : 0.75f * intervallo);
+    }
+    return _stepInterval;
+  }
+
+ private:
+  uint32_t istante = 0;       // us, ultimo passo
+  uint32_t precedente = 0;    // us, quello prima
+  float intervallo = 0;       // us, attesa giusta prima del prossimo passo
+  float ritardo = 0;          // us, dell'ultimo passo rispetto alla tabella di marcia
+  bool passoFatto = false;
+  bool inMarcia = false;
+};
+
+Motore motore[N_COLONNE] = {
+  Motore(AccelStepper::DRIVER, PF13, PF12),
+  Motore(AccelStepper::DRIVER, PG0,  PG1),
+  Motore(AccelStepper::DRIVER, PF11, PG3),
+  Motore(AccelStepper::DRIVER, PG4,  PC1),
+  Motore(AccelStepper::DRIVER, PF9,  PF10),
+  Motore(AccelStepper::DRIVER, PC13, PF0),
 };
 
 Colonna col[N_COLONNE];

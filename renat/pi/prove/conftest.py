@@ -56,14 +56,16 @@ class Scheda:
 def scheda(octosim, tmp_path):
     """scheda(scala=4, posizioni={1: -300}, opzioni={2: ":nm"}) accende una Octopus simulata.
 
-    I carrelli partono 1000 passi sopra il MIN, dove non e' scritto altro.
+    I carrelli partono 1000 passi sopra il MIN, dove non e' scritto altro. giro:
+    microsecondi di ogni giro del firmware, per averlo lento come sulla scheda.
     """
     accese = []
 
-    def accendi(scala=4, posizioni=(), opzioni=()):
+    def accendi(scala=4, posizioni=(), opzioni=(), giro=0):
         posizioni, opzioni = dict(posizioni), dict(opzioni)
         porta, log = tmp_path / "octopus", tmp_path / "octosim.log"
-        comando = [str(octosim), "--link", str(porta), "--scala", str(scala)]
+        comando = [str(octosim), "--link", str(porta), "--scala", str(scala),
+                   "--giro", str(giro)]
         for c, corsa in CORSE.items():
             comando += ["--col", f"{c}:{corsa + 2000}:{posizioni.get(c, 1000)}{opzioni.get(c, '')}"]
         with open(log, "w") as f:
