@@ -123,7 +123,8 @@ def test_file_salvato_dall_editor():
     """esempio_editor.yaml e' l'esempio dell'editor, salvato con 'Salva file'."""
     s = timeline.carica(Path(__file__).with_name("esempio_editor.yaml"), CORSE)
     assert (s.nome, len(s.eventi), s.fine) == ("Tannhauser - Atto I", 10, 175)
-    assert s.eventi[1] == timeline.Movimento(5, 1, 60, 35280, 10, 21)
+    assert s.eventi[1] == timeline.Movimento(5, 1, 60, 35280, 10, 33)
+    assert not [testo for _, testo in s.avvisi if "teatro" in testo]      # serve solo all'editor
 
 
 # -- limiti della meccanica ----------------------------------------------------

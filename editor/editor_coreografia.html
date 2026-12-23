@@ -142,8 +142,34 @@ main { display: grid; gap: 16px; padding-top: 16px; }
 .aiuto summary { cursor: pointer; color: var(--ink-2); }
 .aiuto pre { white-space: pre-wrap; word-break: break-all; background: var(--surface-2); padding: 8px 10px; border-radius: 6px; margin: 8px 0 0; }
 
-/* plastico */
+/* plastico: teatro simulato, pianta e guide */
 #plastico-svg { display: block; width: 100%; height: auto; }
+#teatro-cv { display: block; width: 100%; aspect-ratio: 16 / 10.5; background: #050404; border-radius: 6px; touch-action: none; }
+#teatro-cv.pianta { cursor: grab; }
+#teatro-cv.trascina { cursor: grabbing; }
+.segmenti { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+.segmenti button { border: 0; background: var(--surface); color: var(--ink-2); font: 500 12px/1 var(--f-ui); padding: 7px 10px; cursor: pointer; }
+.segmenti button + button { border-left: 1px solid var(--line-strong); }
+.segmenti button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.segmenti button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.palco.grande { grid-template-columns: minmax(0, 1fr); }
+.palco.grande > :last-child { order: -1; }
+.palco.grande #teatro-cv { aspect-ratio: auto; height: min(72vh, 760px); }
+.teatro-note { margin: 10px 0 0; font-size: 12.5px; color: var(--ink-2); }
+.teatro-note:empty { display: none; }
+.teatro-note.s-warn { color: var(--warn); }
+.disposizione { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 10px; font-size: 12.5px; }
+.disposizione summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+.disposizione p { margin: 8px 0; color: var(--ink-2); }
+.disposizione .misure { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 6px 12px; margin: 8px 0 12px; }
+.disposizione .misure label { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.disposizione input[type="number"] { width: 58px; min-width: 0; }
+.disposizione select { width: auto; }
+.disposizione input[type="number"], .disposizione select { border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); padding: 4px 6px; font: 12.5px var(--f-mono); }
+.disposizione .tab-box { overflow-x: auto; }
+.disposizione table { border-collapse: collapse; }
+.disposizione th { text-align: left; font-weight: 500; color: var(--muted); padding: 0 10px 4px 0; white-space: nowrap; }
+.disposizione td { padding: 2px 8px 2px 0; white-space: nowrap; }
 .rotaia { stroke: var(--line-strong); stroke-width: 5; stroke-linecap: round; }
 .fermo { stroke: var(--ink-2); stroke-width: 2; }
 .carrello { fill: var(--col); stroke: var(--surface); stroke-width: 2; }
@@ -320,9 +346,30 @@ table.elenco .nota-r { display: block; color: var(--ink-2); font-style: italic; 
       <header>
         <h2 id="t-plastico">Plastico</h2>
         <span class="sub" id="plastico-tempo">al cursore</span>
+        <div class="destra">
+          <button class="btn icona mini" id="tr-play2" type="button" title="Riproduci / pausa (Spazio)" aria-label="Riproduci"></button>
+          <div class="segmenti" id="viste" role="group" aria-label="Vista del plastico">
+            <button type="button" data-vista="teatro" aria-pressed="true">Teatro</button>
+            <button type="button" data-vista="pianta" aria-pressed="false">Dall'alto</button>
+            <button type="button" data-vista="guide" aria-pressed="false">Guide</button>
+          </div>
+          <button class="btn mini" id="btn-grande" type="button" aria-pressed="false">Ingrandisci</button>
+        </div>
       </header>
       <div class="corpo">
-        <svg id="plastico-svg" role="img" aria-label="Anteprima di colonne e luci al tempo del cursore"></svg>
+        <canvas id="teatro-cv" role="img" aria-label="Simulazione del teatro: colonne, luci e video al tempo del cursore"></canvas>
+        <svg id="plastico-svg" role="img" aria-label="Posizione di colonne e luci al tempo del cursore" hidden></svg>
+        <p class="teatro-note" id="teatro-nota"></p>
+        <p class="teatro-note s-warn" id="teatro-urti" role="status"></p>
+        <details class="disposizione" id="disposizione">
+          <summary>Disposizione delle colonne</summary>
+          <p>Serve solo alla simulazione: non cambia quello che fanno i motori. Nella vista <b>Dall'alto</b> puoi trascinare le colonne. Le misure sono in millimetri; le luci si contano da sinistra.</p>
+          <div class="misure" id="teatro-misure"></div>
+          <div class="tab-box"><table>
+            <thead><tr><th></th><th>Entra da</th><th>Dal lato, a 0 %</th><th>Dal davanti</th><th>Larga</th></tr></thead>
+            <tbody id="teatro-colonne"></tbody>
+          </table></div>
+        </details>
       </div>
     </section>
   </div>
@@ -434,6 +481,12 @@ const ACC_OCTOPUS = 10;               // mm/s^2: accelerazione e frenata (come A
 const DURATA_MASSIMA = 600;           // s: un movimento non puo' durare di piu'
 const CORSE_MM = [147, 146, 148, 148, 198, 197];      // misurate il 22/12/2026: le due lunghe sono la 5 e la 6
 const CORSE_VECCHIE = [150, 150, 200, 200, 150, 150]; // valori di partenza prima delle misure
+// Teatro simulato, in mm. Disposizione di partenza INVENTATA: tre coppie simmetriche, le due lunghe in fondo.
+// lato = da dove entra la colonna; da = distanza dal suo lato quando e' a 0 %; fondo = distanza dal davanti.
+const TEATRO = {
+  larghezza: 600, profondita: 340, altezza: 380, luci: [75, 225, 375, 525],
+  colonne: [70, 70, 160, 160, 250, 250].map((fondo, i) => ({ lato: i % 2 ? 'dx' : 'sx', da: 35, fondo, larga: 34 }))
+};
 const KEY = 'tannhauser-editor-coreografia-v1';
 const PADL = 12;                       // margine sinistro della partitura (px)
 const H_RULER = 28, H_NOTE = 24, H_COL = 46, H_LUCE = 36;
@@ -514,7 +567,7 @@ function esempio() {
   return {
     nome: 'Tannhauser - Atto I', video: 'media/atto1.mp4', immagine: 'media/attesa.png',
     corse: CORSE_MM.slice(), vmax: VEL_OCTOPUS,
-    riposo: { colonne: [0, 0, 0, 0, 0, 0], luci: [150, 0, 0, 0] },
+    riposo: { colonne: [0, 0, 0, 0, 0, 0], luci: [150, 0, 0, 0] }, teatro: normalizzaTeatro(null),
     eventi: [
       { id: nid(), t: 0, tipo: 'luce', n: 1, valore: 0, durata: 2 },
       { id: nid(), t: 5, tipo: 'colonna', n: 1, a: 60, durata: 10, nota: 'Entra Venere' },
@@ -529,6 +582,38 @@ const lista = (a, n, def) => Array.from({ length: n }, (_, i) => {
   const v = Array.isArray(a) ? a[i] : undefined;
   return v === null || v === undefined || v === '' || !Number.isFinite(+v) ? def : +v;
 });
+function normalizzaTeatro(t) {
+  t = t && typeof t === 'object' && !Array.isArray(t) ? t : {};
+  const mm = (v, def, min, max) => v !== null && v !== '' && v !== undefined && Number.isFinite(+v) ? clamp(Math.round(+v), min, max) : def;
+  const larghezza = mm(t.larghezza, TEATRO.larghezza, 100, 5000), profondita = mm(t.profondita, TEATRO.profondita, 50, 5000);
+  return {
+    larghezza, profondita, altezza: mm(t.altezza, TEATRO.altezza, 50, 5000),
+    luci: TEATRO.luci.map((x, i) => mm(Array.isArray(t.luci) ? t.luci[i] : null, x, 0, larghezza)),
+    colonne: TEATRO.colonne.map((def, i) => {
+      const c = Array.isArray(t.colonne) && t.colonne[i] && typeof t.colonne[i] === 'object' ? t.colonne[i] : {};
+      return { lato: c.lato === 'sx' || c.lato === 'dx' ? c.lato : def.lato, da: mm(c.da, def.da, 0, larghezza),
+               fondo: mm(c.fondo, def.fondo, 0, profondita), larga: mm(c.larga, def.larga, 2, 500) };
+    })
+  };
+}
+// Dove si trova (mm da sinistra) una colonna che e' al p % della sua corsa
+const xColonna = (show, i, p) => {
+  const c = show.teatro.colonne[i], d = c.da + p / 100 * show.corse[i];
+  return c.lato === 'dx' ? show.teatro.larghezza - d : d;
+};
+// Coppie di colonne che si toccano, con questa disposizione: [{a, b, t}] (t = la prima volta)
+function urti(show, S, fine) {
+  const col = show.teatro.colonne, trovati = [];
+  for (let a = 0; a < NC; a++) for (let b = a + 1; b < NC; b++) {
+    const minima = (col[a].larga + col[b].larga) / 2;
+    if (Math.abs(col[a].fondo - col[b].fondo) >= minima) continue;
+    for (let t = 0; t <= fine; t += 0.2) {
+      const x = i => xColonna(show, i, posAt(S.segC[i], show.riposo.colonne[i], t));
+      if (Math.abs(x(a) - x(b)) < minima - 0.5) { trovati.push({ a, b, t }); break; }
+    }
+  }
+  return trovati;
+}
 function normalizza(s) {
   s = s && typeof s === 'object' ? s : {};
   const vm = +s.vmax;
@@ -539,6 +624,7 @@ function normalizza(s) {
     corse: lista(Array.isArray(s.corse) ? s.corse : CORSE_MM, NC, 150),
     vmax: Number.isFinite(vm) && vm > 0 ? vm : VEL_OCTOPUS,
     riposo: { colonne: lista(s.riposo && s.riposo.colonne, NC, 0), luci: lista(s.riposo && s.riposo.luci, NL, 0) },
+    teatro: normalizzaTeatro(s.teatro),
     eventi: Array.isArray(s.eventi) ? s.eventi.filter(e => e && typeof e === 'object').map(e => {
       const c = { ...e, id: typeof e.id === 'string' && e.id ? e.id : nid() };
       if (c.tipo === 'colonne') c.aa = Array.from({ length: NC }, (_, i) => Array.isArray(e.aa) && e.aa[i] != null && e.aa[i] !== '' ? +e.aa[i] : null);
@@ -551,8 +637,18 @@ const ORD = { colonne: 0, colonna: 1, luce: 2 };
 const tOrd = e => fin(e.t) ? e.t : Infinity;
 const ordinati = ev => ev.slice().sort((a, b) => (tOrd(a) - tOrd(b)) || ((ORD[a.tipo] ?? 9) - (ORD[b.tipo] ?? 9)) || ((a.n || 0) - (b.n || 0)));
 
-// Movimento con rampa di accelerazione e frenata (circa come la Octopus)
-function frazione(D, tau) {
+// Quanta parte del movimento e' fatta dopo tau secondi: accelerazione, velocita' costante e
+// frenata, come il firmware della Octopus. dist = mm; se la durata e' impossibile, circa.
+function frazione(D, tau, dist) {
+  const vc = dist > 0 ? velCrociera(dist, D) : Infinity;
+  if (fin(vc)) {
+    if (tau <= 0) return 0;
+    if (tau >= D) return 1;
+    const rampa = vc / ACC_OCTOPUS;
+    if (tau < rampa) return ACC_OCTOPUS * tau * tau / 2 / dist;
+    if (tau <= D - rampa) return (vc * rampa / 2 + vc * (tau - rampa)) / dist;
+    return 1 - ACC_OCTOPUS * (D - tau) * (D - tau) / 2 / dist;
+  }
   const r = Math.min(0.5, D / 4), v = 1 / (D - r);
   if (tau <= 0) return 0;
   if (tau >= D) return 1;
@@ -566,7 +662,7 @@ function posAt(segs, base, t) {
   for (const s of segs) {
     if (t < s.t0) break;
     if (t >= s.t1) { p = s.p1; continue; }
-    p = s.p0 + (s.p1 - s.p0) * frazione(s.t1 - s.t0, t - s.t0);
+    p = s.p0 + (s.p1 - s.p0) * frazione(s.t1 - s.t0, t - s.t0, s.dist);
   }
   return p;
 }
@@ -634,7 +730,7 @@ function simula(show, durVideo) {
         inf.parti.push({ i, p0, a, dist, v });
         inf.v = Math.max(inf.v, fin(v) ? v : 0);
         inf.dist = Math.max(inf.dist, dist);
-        if (d > 0) segC[i].push({ t0: t, t1: t + d, p0, p1: a, id: e.id });
+        if (d > 0) segC[i].push({ t0: t, t1: t + d, p0, p1: a, dist, id: e.id });
         pos[i] = a; fineC[i] = t + (d > 0 ? d : 0); evC[i] = e.id;
       }
       if (durVideo && d > 0 && t <= durVideo && t + d > durVideo + 1e-6) add('warn', 'Finisce dopo la fine del video.');
@@ -671,6 +767,10 @@ function toYAML(show, S) {
   o.push(cm('plastico:', "meccanica: serve ai controlli di velocita'"));
   o.push(cm(`  corse_mm: [${show.corse.map(num).join(', ')}]`, 'corsa delle colonne 1..6'));
   o.push(cm(`  velocita_max: ${num(show.vmax)}`, 'mm/s'));
+  const T = show.teatro;
+  o.push(cm('  teatro:', "solo per la simulazione nell'editor, in mm"));
+  o.push(`    larghezza: ${T.larghezza}`, `    profondita: ${T.profondita}`, `    altezza: ${T.altezza}`, `    luci: [${T.luci.join(', ')}]`, '    colonne:');
+  for (const c of T.colonne) o.push(`      - {lato: ${c.lato}, da: ${c.da}, fondo: ${c.fondo}, larga: ${c.larga}}`);
   o.push('');
   o.push(cm('riposo:', 'attesa e fine spettacolo'));
   o.push(cm(`  immagine: ${q(show.immagine)}`, 'sullo schermo in attesa'));
@@ -708,7 +808,7 @@ function daOggetto(o) {
   const show = normalizza({
     nome: sp.nome != null ? String(sp.nome) : '', video: sp.video != null ? String(sp.video) : '',
     immagine: ri.immagine != null ? String(ri.immagine) : '',
-    corse: pl.corse_mm, vmax: pl.velocita_max, riposo: { colonne: ri.colonne, luci }, eventi: []
+    corse: pl.corse_mm, vmax: pl.velocita_max, teatro: pl.teatro, riposo: { colonne: ri.colonne, luci }, eventi: []
   });
   if (!o.plastico) avvisi.push('Il file non ha la sezione plastico: controlla corse e velocità in Spettacolo e plastico.');
   const ev = o.eventi == null ? [] : o.eventi;
@@ -734,7 +834,7 @@ function daOggetto(o) {
 }
 
 /* ------------------------------------------------------------------ stato */
-const ui = { t: 0, sel: null, pps: 4, adatta: true, playing: false, durVideo: null, videoOK: false, videoNome: '', videoUrl: null, imgUrl: null, esempio: false };
+const ui = { t: 0, sel: null, pps: 4, adatta: true, playing: false, durVideo: null, videoOK: false, videoNome: '', videoUrl: null, imgUrl: null, esempio: false, vista: 'teatro', preso: null };
 const state = { show: null };
 let sim = null;
 const storia = { indietro: [], avanti: [] };
@@ -789,7 +889,7 @@ function ripeti() {
 function dopoRipristino() {
   if (ui.sel && !trova(ui.sel)) ui.sel = null;
   salvaBozza();
-  costruisciPlastico(); costruisciEtichette(); riempiSpettacolo();
+  costruisciPlastico(); costruisciEtichette(); riempiSpettacolo(); riempiTeatro();
   renderTutto();
 }
 const trova = id => state.show.eventi.find(e => e.id === id) || null;
@@ -987,6 +1087,239 @@ function aggiornaPlastico(t) {
     l.val.textContent = String(Math.round(v));
   }
   $('#plastico-tempo').textContent = `a ${fmtT(t)}`;
+  disegnaTeatro(t);
+}
+
+/* ------------------------------------------------------------------ teatro simulato */
+const tela = $('#teatro-cv'), pennello = tela.getContext('2d');
+const coloreCol = i => getComputedStyle(document.documentElement).getPropertyValue(`--c${i + 1}`).trim() || '#999999';
+const posizioni = t => state.show.teatro.colonne.map((_, i) => clamp(posAt(sim.segC[i], state.show.riposo.colonne[i], t), 0, 100));
+const luciAccese = t => state.show.riposo.luci.map((v, i) => clamp(luceAt(sim.segL[i], v, t) / 1000, 0, 1));
+
+function disegnaTeatro(t) {
+  if (!sim || ui.vista === 'guide') return;
+  const L = tela.clientWidth, A = tela.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (!L || !A) return;
+  if (tela.width !== Math.round(L * dpr) || tela.height !== Math.round(A * dpr)) { tela.width = Math.round(L * dpr); tela.height = Math.round(A * dpr); }
+  pennello.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pennello.clearRect(0, 0, L, A);
+  (ui.vista === 'pianta' ? disegnaPianta : disegnaScena)(pennello, L, A, t);
+}
+
+function poligono(g, punti, riempi) {
+  g.beginPath(); punti.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fillStyle = riempi; g.fill();
+}
+const grigio = (r, v, b, f) => `rgb(${[r, v, b].map(c => Math.round(clamp(c * f, 0, 255))).join(',')})`;
+
+// Vista dalla platea: prospettiva centrale, occhio davanti al centro del boccascena
+function disegnaScena(g, L, A, t) {
+  const T = state.show.teatro, W = T.larghezza, H = T.altezza, P = T.profondita, m = 14;
+  const D = W * 1.7, s0 = Math.min((L - 2 * m) / W, (A - 2 * m) / H), occhio = H * 0.42;
+  const cx = L / 2, cy = (A - H * s0) / 2 + (H - occhio) * s0;
+  const sc = z => s0 * D / (D + z);
+  const pr = (x, y, z) => [cx + (x - W / 2) * sc(z), cy - (y - occhio) * sc(z)];
+  const luci = luciAccese(t), pos = posizioni(t);
+  const conVideo = ui.videoOK && video.readyState >= 2 && (ui.playing || ui.t > 0);
+
+  g.fillStyle = '#050404'; g.fillRect(0, 0, L, A);
+  poligono(g, [pr(0, 0, P), pr(W, 0, P), pr(W, H, P), pr(0, H, P)], '#0c0a0b');
+  poligono(g, [pr(0, H, 0), pr(W, H, 0), pr(W, H, P), pr(0, H, P)], '#0a0809');
+  poligono(g, [pr(0, 0, 0), pr(0, H, 0), pr(0, H, P), pr(0, 0, P)], '#110d0e');
+  poligono(g, [pr(W, 0, 0), pr(W, H, 0), pr(W, H, P), pr(W, 0, P)], '#110d0e');
+  const pav = g.createLinearGradient(0, pr(0, 0, P)[1], 0, pr(0, 0, 0)[1]);
+  pav.addColorStop(0, '#171110'); pav.addColorStop(1, '#2b211d');
+  poligono(g, [pr(0, 0, 0), pr(W, 0, 0), pr(W, 0, P), pr(0, 0, P)], pav);
+
+  // Schermo sul fondo
+  const ls = Math.min(W * 0.94, H * 0.9 * 16 / 9), hs = ls * 9 / 16, zs = P * 0.995;
+  const [sx, sy] = pr((W - ls) / 2, (H + hs) / 2, zs), lp = ls * sc(zs), hp = hs * sc(zs);
+  g.fillStyle = '#000000'; g.fillRect(sx, sy, lp, hp);
+  const quadro = conVideo ? video : (ui.imgUrl && imgAttesa.complete && imgAttesa.naturalWidth ? imgAttesa : null);
+  if (quadro) {
+    const lv = quadro.videoWidth || quadro.naturalWidth || 16, av = quadro.videoHeight || quadro.naturalHeight || 9;
+    const k = Math.min(lp / lv, hp / av);
+    g.drawImage(quadro, sx + (lp - lv * k) / 2, sy + (hp - av * k) / 2, lv * k, av * k);
+  } else {
+    const gr = g.createLinearGradient(0, sy, 0, sy + hp); gr.addColorStop(0, '#1a1d27'); gr.addColorStop(1, '#0f0c10');
+    g.fillStyle = gr; g.fillRect(sx, sy, lp, hp);
+    g.fillStyle = '#6f686b'; g.font = '500 11px Archivo, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'top';
+    g.fillText('schermo: qui si vedrà il video', sx + lp / 2, sy + 5);
+  }
+
+  // Luce sul pavimento
+  const zl = P * 0.45;
+  g.save(); g.globalCompositeOperation = 'lighter';
+  luci.forEach((f, i) => {
+    if (f < 0.004) return;
+    const [x, y] = pr(T.luci[i], 0, zl), r = W * 0.17 * sc(zl);
+    g.save(); g.translate(x, y); g.scale(1, 0.34);
+    const al = g.createRadialGradient(0, 0, 0, 0, 0, r); al.addColorStop(0, `rgba(255,205,130,${0.5 * f})`); al.addColorStop(1, 'rgba(255,205,130,0)');
+    g.fillStyle = al; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.restore();
+  });
+  g.restore();
+
+  // Colonne, dalla piu' lontana alla piu' vicina
+  const ordine = T.colonne.map((_, i) => i).sort((a, b) => T.colonne[b].fondo - T.colonne[a].fondo);
+  for (const i of ordine) {
+    const c = T.colonne[i], z = c.fondo, k = sc(z), x = xColonna(state.show, i, pos[i]);
+    const lum = clamp((conVideo ? 0.3 : 0.24) + luci.reduce((v, f, n) => v + 0.85 * f * Math.exp(-(((x - T.luci[n]) / (W * 0.17)) ** 2)), 0), 0, 1.08);
+    const [x0, yr] = pr(xColonna(state.show, i, 0), H * 0.965, z), [x1] = pr(xColonna(state.show, i, 100), H * 0.965, z);
+    g.strokeStyle = '#4a4245'; g.lineWidth = Math.max(1, 3 * k / s0); g.beginPath(); g.moveTo(x0, yr); g.lineTo(x1, yr); g.stroke();
+    const [px, ySu] = pr(x, H * 0.85, z), yGiu = pr(x, H * 0.045, z)[1], w = c.larga * k;
+    g.strokeStyle = '#5b5356'; g.lineWidth = Math.max(1, w * 0.07); g.beginPath(); g.moveTo(px, yr); g.lineTo(px, ySu); g.stroke();
+    g.fillStyle = coloreCol(i); g.beginPath(); g.roundRect(px - w * 0.5, yr - w * 0.17, w, w * 0.34, w * 0.09); g.fill();
+    // ombra sul pavimento
+    const yp = pr(x, 0, z)[1];
+    g.fillStyle = 'rgba(0,0,0,0.45)'; g.beginPath(); g.ellipse(px, yp, w * 0.7, w * 0.16, 0, 0, 7); g.fill();
+    // fusto con entasi, scanalature, capitello e base
+    const alto = yGiu - ySu, cap = Math.min(alto * 0.07, w * 0.5), marmo = g.createLinearGradient(px - w / 2, 0, px + w / 2, 0);
+    marmo.addColorStop(0, grigio(150, 138, 126, lum * 0.55)); marmo.addColorStop(0.36, grigio(246, 236, 220, lum));
+    marmo.addColorStop(0.6, grigio(226, 214, 198, lum * 0.94)); marmo.addColorStop(1, grigio(120, 108, 100, lum * 0.45));
+    g.fillStyle = marmo;
+    const su = w * 0.4, giu = w * 0.47;
+    g.beginPath(); g.moveTo(px - su, ySu + cap); g.lineTo(px + su, ySu + cap); g.lineTo(px + giu, yGiu - cap); g.lineTo(px - giu, yGiu - cap); g.closePath(); g.fill();
+    if (w > 11) {
+      g.strokeStyle = `rgba(40,30,28,${0.28 * Math.min(1, lum + 0.2)})`; g.lineWidth = Math.max(0.7, w * 0.022);
+      for (const q of [-0.62, -0.3, 0.02, 0.34, 0.64]) { g.beginPath(); g.moveTo(px + su * q, ySu + cap); g.lineTo(px + giu * q, yGiu - cap); g.stroke(); }
+    }
+    g.fillStyle = marmo;
+    g.beginPath(); g.roundRect(px - w * 0.62, ySu, w * 1.24, cap * 0.55, 1.5); g.roundRect(px - w * 0.5, ySu + cap * 0.55, w, cap * 0.5, 1); g.fill();
+    g.beginPath(); g.roundRect(px - w * 0.62, yGiu - cap * 0.55, w * 1.24, cap * 0.55, 1.5); g.roundRect(px - w * 0.54, yGiu - cap, w * 1.08, cap * 0.5, 1); g.fill();
+  }
+
+  // Fasci di luce, sopra a tutto
+  g.save(); g.globalCompositeOperation = 'lighter';
+  luci.forEach((f, i) => {
+    const [xs, ys] = pr(T.luci[i], H * 0.99, zl * 0.4), [xg, yg] = pr(T.luci[i], 0, zl), r = W * 0.15 * sc(zl);
+    if (f > 0.004) {
+      const fa = g.createLinearGradient(0, ys, 0, yg); fa.addColorStop(0, `rgba(255,214,150,${0.26 * f})`); fa.addColorStop(1, 'rgba(255,214,150,0.01)');
+      poligono(g, [[xs - 3, ys], [xs + 3, ys], [xg + r, yg], [xg - r, yg]], fa);
+    }
+    g.fillStyle = `rgba(255,214,150,${0.18 + 0.82 * f})`; g.beginPath(); g.arc(xs, ys + 3, 2.6, 0, 7); g.fill();
+  });
+  g.restore();
+
+  // Boccascena e numeri
+  const [bx, by] = pr(0, H, 0);
+  g.strokeStyle = '#5a4a3a'; g.lineWidth = 3; g.strokeRect(bx, by, W * s0, H * s0);
+  g.font = '600 11px Archivo, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const i of ordine) {
+    const [px, py] = pr(xColonna(state.show, i, pos[i]), H * 0.965, T.colonne[i].fondo);
+    const k = Math.max(7.5, T.colonne[i].larga * sc(T.colonne[i].fondo) * 0.3);
+    g.fillStyle = coloreCol(i); g.beginPath(); g.arc(px, py, k, 0, 7); g.fill();
+    g.fillStyle = '#ffffff'; g.fillText(String(i + 1), px, py + 0.5);
+  }
+}
+
+// Vista dall'alto: il pubblico e' in basso
+function scalaPianta(L, A) {
+  const T = state.show.teatro, k = Math.min((L - 56) / T.larghezza, (A - 76) / T.profondita);
+  return { k, x0: (L - T.larghezza * k) / 2, yDavanti: (A + T.profondita * k) / 2 };
+}
+function disegnaPianta(g, L, A, t) {
+  const T = state.show.teatro, { k, x0, yDavanti } = scalaPianta(L, A), pos = posizioni(t), luci = luciAccese(t);
+  const X = x => x0 + x * k, Y = z => yDavanti - z * k;
+  g.fillStyle = '#050404'; g.fillRect(0, 0, L, A);
+  g.fillStyle = '#1d1716'; g.fillRect(X(0), Y(T.profondita), T.larghezza * k, T.profondita * k);
+  g.save(); g.beginPath(); g.rect(X(0), Y(T.profondita), T.larghezza * k, T.profondita * k); g.clip(); g.globalCompositeOperation = 'lighter';
+  luci.forEach((f, i) => {
+    const r = T.larghezza * 0.2 * k, gr = g.createRadialGradient(X(T.luci[i]), Y(T.profondita * 0.45), 0, X(T.luci[i]), Y(T.profondita * 0.45), r);
+    gr.addColorStop(0, `rgba(255,205,130,${0.42 * f})`); gr.addColorStop(1, 'rgba(255,205,130,0)'); g.fillStyle = gr; g.fillRect(0, 0, L, A);
+  });
+  g.restore();
+  g.strokeStyle = '#5a4a3a'; g.lineWidth = 2; g.strokeRect(X(0), Y(T.profondita), T.larghezza * k, T.profondita * k);
+  g.fillStyle = '#7f93b8'; g.fillRect(X(T.larghezza * 0.03), Y(T.profondita) - 4, T.larghezza * 0.94 * k, 4);
+  g.fillStyle = '#a39a9d'; g.font = '500 12px Archivo, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('schermo', L / 2, Y(T.profondita) - 18); g.fillText('pubblico', L / 2, yDavanti + 20);
+  T.colonne.forEach((c, i) => {
+    const y = Y(c.fondo), a = X(xColonna(state.show, i, 0)), b = X(xColonna(state.show, i, 100));
+    g.strokeStyle = coloreCol(i); g.globalAlpha = 0.55; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(a, y); g.lineTo(b, y); g.moveTo(a, y - 5); g.lineTo(a, y + 5); g.moveTo(b, y - 5); g.lineTo(b, y + 5); g.stroke(); g.globalAlpha = 1;
+  });
+  T.colonne.forEach((c, i) => {
+    const x = X(xColonna(state.show, i, pos[i])), y = Y(c.fondo), r = Math.max(8, c.larga * k / 2);
+    g.fillStyle = coloreCol(i); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+    g.strokeStyle = ui.preso === i ? '#ffffff' : 'rgba(255,255,255,0.55)'; g.lineWidth = ui.preso === i ? 2.5 : 1; g.stroke();
+    g.fillStyle = '#ffffff'; g.font = '600 11px Archivo, system-ui, sans-serif'; g.fillText(String(i + 1), x, y + 0.5);
+  });
+}
+
+function aggiornaNoteTeatro() {
+  const diverso = JSON.stringify(state.show.teatro) !== JSON.stringify(normalizzaTeatro(null));
+  $('#teatro-nota').textContent = ui.vista === 'guide' || diverso ? '' : 'Movimenti e luci sono quelli veri. La posizione delle colonne invece è inventata: scrivi quella del teatro in «Disposizione delle colonne».';
+  const u = ui.vista === 'guide' ? [] : urti(state.show, sim, durata());
+  $('#teatro-urti').textContent = u.length ? `Con questa disposizione si toccano: ${u.map(x => `${x.a + 1} e ${x.b + 1} a ${fmtT(x.t)}`).join(', ')}.` : '';
+}
+function cambiaVista(vista) {
+  ui.vista = vista;
+  for (const b of document.querySelectorAll('#viste button')) b.setAttribute('aria-pressed', String(b.dataset.vista === vista));
+  tela.hidden = vista === 'guide'; $('#plastico-svg').toggleAttribute('hidden', vista !== 'guide');
+  tela.classList.toggle('pianta', vista === 'pianta');
+  aggiornaNoteTeatro(); disegnaTeatro(ui.t);
+}
+
+const CAMPI_TEATRO = [['larghezza', 'Largo'], ['profondita', 'Profondo'], ['altezza', 'Alto']];
+function costruisciTeatro() {
+  const box = $('#teatro-misure');
+  for (const [k, nome] of CAMPI_TEATRO) box.append(h('label', null, nome, h('input', { type: 'number', min: 50, max: 5000, step: 5, 'data-misura': k })));
+  for (let i = 0; i < NL; i++) box.append(h('label', null, `Luce ${i + 1}`, h('input', { type: 'number', min: 0, max: 5000, step: 5, 'data-luce': i })));
+  const tb = $('#teatro-colonne');
+  for (let i = 0; i < NC; i++) {
+    const campo = (k, nome) => h('td', null, h('input', { type: 'number', min: 0, max: 5000, step: 1, 'data-col': i, 'data-k': k, 'aria-label': `Colonna ${i + 1}, ${nome}` }));
+    tb.append(h('tr', null,
+      h('td', null, h('span', { class: 'campione', style: `--col: var(--c${i + 1})` }), String(i + 1)),
+      h('td', null, h('select', { 'data-col': i, 'data-k': 'lato', 'aria-label': `Colonna ${i + 1}, entra da` }, h('option', { value: 'sx' }, 'sinistra'), h('option', { value: 'dx' }, 'destra'))),
+      campo('da', 'mm dal lato a 0 %'), campo('fondo', 'mm dal davanti'), campo('larga', 'larghezza in mm')));
+  }
+  $('#disposizione').addEventListener('input', ev => {
+    const el = ev.target, d = el.dataset, T = state.show.teatro;
+    if (el.tagName === 'INPUT' && (el.value === '' || !Number.isFinite(+el.value))) return;
+    inizioModifica();
+    if (d.misura) T[d.misura] = +el.value;
+    else if (d.luce !== undefined) T.luci[+d.luce] = +el.value;
+    else if (d.k === 'lato') T.colonne[+d.col].lato = el.value;
+    else T.colonne[+d.col][d.k] = +el.value;
+    renderTutto();
+  });
+  $('#disposizione').addEventListener('change', () => { state.show.teatro = normalizzaTeatro(state.show.teatro); fineModifica(); riempiTeatro(); renderTutto(); });
+  $('#viste').addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) cambiaVista(b.dataset.vista); });
+  $('#btn-grande').onclick = ev => {
+    const grande = $('.palco').classList.toggle('grande');
+    ev.currentTarget.textContent = grande ? 'Riduci' : 'Ingrandisci'; ev.currentTarget.setAttribute('aria-pressed', String(grande));
+    disegnaTeatro(ui.t);
+  };
+  new ResizeObserver(() => disegnaTeatro(ui.t)).observe(tela);
+  for (const e of ['seeked', 'loadeddata']) video.addEventListener(e, () => disegnaTeatro(ui.t));
+  imgAttesa.addEventListener('load', () => disegnaTeatro(ui.t));
+
+  // Dall'alto le colonne si trascinano
+  const punto = ev => { const r = tela.getBoundingClientRect(), { k, x0, yDavanti } = scalaPianta(r.width, r.height); return { x: (ev.clientX - r.left - x0) / k, z: (yDavanti - (ev.clientY - r.top)) / k, k }; };
+  tela.addEventListener('pointerdown', ev => {
+    if (ui.vista !== 'pianta') return;
+    const { x, z, k } = punto(ev), pos = posizioni(ui.t), T = state.show.teatro;
+    let vicina = null, minima = Infinity;
+    T.colonne.forEach((c, i) => { const d = Math.hypot(xColonna(state.show, i, pos[i]) - x, c.fondo - z); if (d < Math.max(c.larga / 2, 8 / k) + 6 / k && d < minima) { minima = d; vicina = i; } });
+    if (vicina === null) return;
+    pausa(); inizioModifica(); ui.preso = vicina; tela.setPointerCapture(ev.pointerId); tela.classList.add('trascina'); disegnaTeatro(ui.t);
+  });
+  tela.addEventListener('pointermove', ev => {
+    if (ui.preso === null) return;
+    const { x, z } = punto(ev), T = state.show.teatro, c = T.colonne[ui.preso], p = posizioni(ui.t)[ui.preso];
+    c.da = Math.round(clamp((c.lato === 'dx' ? T.larghezza - x : x) - p / 100 * state.show.corse[ui.preso], 0, T.larghezza));
+    c.fondo = Math.round(clamp(z, 0, T.profondita));
+    riempiTeatro(); aggiornaNoteTeatro(); disegnaTeatro(ui.t);
+  });
+  const lascia = () => { if (ui.preso === null) return; ui.preso = null; tela.classList.remove('trascina'); fineModifica(); renderTutto(); };
+  tela.addEventListener('pointerup', lascia); tela.addEventListener('pointercancel', lascia);
+  riempiTeatro();
+}
+function riempiTeatro() {
+  const T = state.show.teatro;
+  for (const el of document.querySelectorAll('#disposizione [data-misura], #disposizione [data-luce], #disposizione [data-col]')) {
+    if (el === document.activeElement) continue;
+    const d = el.dataset;
+    el.value = String(d.misura ? T[d.misura] : d.luce !== undefined ? T.luci[+d.luce] : T.colonne[+d.col][d.k]);
+  }
 }
 
 /* ------------------------------------------------------------------ evento selezionato */
@@ -1210,6 +1543,7 @@ function renderTutto(opz = {}) {
   if (opz.tieniEvento) aggiornaCalcoli(); else renderEvento();
   if (!opz.tieniSpettacolo && !$('#spettacolo').contains(document.activeElement)) riempiSpettacolo();
   ui.t = clamp(ui.t, 0, durata());
+  aggiornaNoteTeatro();
   aggiornaPlastico(ui.t);
   aggiornaTempo();
   aggiornaStoria();
@@ -1257,8 +1591,10 @@ function ciclo() {
   requestAnimationFrame(ciclo);
 }
 function aggiornaPlay() {
-  const b = $('#tr-play'); b.replaceChildren(icona(ui.playing ? 'pausa' : 'play'));
-  b.setAttribute('aria-label', ui.playing ? 'Pausa' : 'Riproduci');
+  for (const b of [$('#tr-play'), $('#tr-play2')]) {
+    b.replaceChildren(icona(ui.playing ? 'pausa' : 'play'));
+    b.setAttribute('aria-label', ui.playing ? 'Pausa' : 'Riproduci');
+  }
 }
 function mostraSchermo() {
   const haVideo = ui.videoOK;
@@ -1478,7 +1814,7 @@ function collega() {
   const audio = () => { $('#tr-audio').replaceChildren(icona(video.muted ? 'muto' : 'audio')); $('#tr-audio').setAttribute('aria-label', video.muted ? 'Audio spento' : 'Audio acceso'); };
   audio();
   $('#tr-audio').onclick = () => { video.muted = !video.muted; audio(); };
-  $('#tr-play').onclick = () => (ui.playing ? pausa() : play());
+  $('#tr-play').onclick = $('#tr-play2').onclick = () => (ui.playing ? pausa() : play());
   $('#tr-inizio').onclick = () => { pausa(); vaiA(0); scroller.scrollLeft = 0; };
   $('#tr-m1').onclick = () => { pausa(); vaiA(ui.t - 1); };
   $('#tr-m01').onclick = () => { pausa(); vaiA(ui.t - 0.1); };
@@ -1505,10 +1841,10 @@ function collega() {
     }
     clearTimeout(nuovo.t); delete nuovo.dataset.conferma; nuovo.textContent = 'Nuovo'; nuovo.classList.remove('pericolo');
     registra();
-    const v = normalizza({ nome: 'Nuovo spettacolo', corse: state.show.corse, vmax: state.show.vmax, eventi: [] });
+    const v = normalizza({ nome: 'Nuovo spettacolo', corse: state.show.corse, vmax: state.show.vmax, teatro: state.show.teatro, eventi: [] });
     state.show = v; ui.sel = null; ui.t = 0; ui.esempio = false;
     dopoRipristino(); adatta();
-    avviso('Nuovo spettacolo: corse e velocità massima restano quelle di prima.');
+    avviso('Nuovo spettacolo: corse, velocità massima e disposizione delle colonne restano quelle di prima.');
   };
 
   $('#btn-apri').onclick = () => $('#file-yaml').click();
@@ -1566,6 +1902,7 @@ if (corseAggiornate) { state.show.corse = CORSE_MM.slice(); salvaBozza(); }
 ui.esempio = !bozza;
 costruisciSpettacolo();
 costruisciPlastico();
+costruisciTeatro();
 costruisciEtichette();
 collega();
 sim = simula(state.show, null);

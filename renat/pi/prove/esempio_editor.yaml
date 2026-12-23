@@ -8,6 +8,18 @@ spettacolo:
 plastico:                           # meccanica: serve ai controlli di velocita'
   corse_mm: [147, 146, 148, 148, 198, 197]   # corsa delle colonne 1..6
   velocita_max: 13                  # mm/s
+  teatro:                           # solo per la simulazione nell'editor, in mm
+    larghezza: 600
+    profondita: 340
+    altezza: 380
+    luci: [75, 225, 375, 525]
+    colonne:
+      - {lato: sx, da: 35, fondo: 70, larga: 34}
+      - {lato: dx, da: 35, fondo: 70, larga: 34}
+      - {lato: sx, da: 35, fondo: 160, larga: 34}
+      - {lato: dx, da: 35, fondo: 160, larga: 34}
+      - {lato: sx, da: 35, fondo: 250, larga: 34}
+      - {lato: dx, da: 35, fondo: 250, larga: 34}
 
 riposo:                             # attesa e fine spettacolo
   immagine: "media/attesa.png"      # sullo schermo in attesa

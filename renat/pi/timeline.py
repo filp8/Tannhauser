@@ -283,7 +283,7 @@ class _Controllo:
 
     def plastico(self):
         p = self.sezione("plastico")
-        self.sconosciute(p, ("corse_mm", "velocita_max"), "plastico")
+        self.sconosciute(p, ("corse_mm", "velocita_max", "teatro"), "plastico")
         massima = VEL_MASSIMA / config.PASSI_MM
         if p.get("velocita_max") is not None:
             v = self.numero(p, "velocita_max", "plastico")
