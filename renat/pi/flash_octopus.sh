@@ -41,6 +41,12 @@ reset_usb() {
     sleep 3
 }
 
+# Il servizio del museo usa la stessa porta: va fermato prima
+if systemctl is-active --quiet tannhauser 2>/dev/null; then
+    echo "Fermo il servizio del museo (per riaccenderlo: sudo systemctl start tannhauser)."
+    sudo systemctl stop tannhauser
+fi
+
 if in_dfu; then
     echo "La Octopus e' gia' in modalita' DFU."
 else

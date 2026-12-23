@@ -1,0 +1,35 @@
+# spettacolo.yaml - coreografia del plastico Tannhauser
+# creato con l'editor della coreografia
+
+spettacolo:
+  nome: "Tannhauser - Atto I"
+  video: "media/atto1.mp4"          # HEVC 1080p 25 fps, audio incluso
+
+plastico:                           # meccanica: serve ai controlli di velocita'
+  corse_mm: [147, 146, 148, 148, 198, 197]   # corsa delle colonne 1..6
+  velocita_max: 13                  # mm/s
+
+riposo:                             # attesa e fine spettacolo
+  immagine: "media/attesa.png"      # sullo schermo in attesa
+  colonne: [0, 0, 0, 0, 0, 0]       # % della corsa, colonne 1..6
+  luci: {1: 150, 2: 0, 3: 0, 4: 0}  # luminosita' 0..1000
+
+eventi:
+  - t: 0                            # 0:00.0
+    luce: {n: 1, valore: 0, durata: 2}
+
+  - t: 5                            # 0:05.0
+    nota: "Entra Venere"
+    colonna: {n: 1, a: 60, durata: 10}            # 88.2 mm, 9.8 mm/s
+
+  - t: 5                            # 0:05.0
+    colonna: {n: 2, a: 60, durata: 10}            # 87.6 mm, 9.7 mm/s
+
+  - t: 12.5                         # 0:12.5
+    luce: {n: 2, valore: 800, durata: 4}
+
+  - t: 30                           # 0:30.0
+    colonne: {a: [20, 40, 60, null, 40, 20], durata: 10}   # max 9.9 mm/s
+
+  - t: 170                          # 2:50.0
+    luce: {n: 2, valore: 0, durata: 5}

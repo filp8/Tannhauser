@@ -38,6 +38,14 @@ def _yaml():
     return yaml
 
 
+# Voci usate da museo.py: (valore se non e' scritta, minimo, massimo, solo interi)
+VOCI_MUSEO = {
+    "pulsante_gpio": (17, 0, 27, True),         # contatto del pulsante tra questo GPIO e GND
+    "pausa": (10, 0, 3600, False),              # s dopo lo spettacolo, prima di un nuovo avvio
+    "homing_ogni": (10, 1, 1000, True),         # spettacoli tra un homing e l'altro
+}
+
+
 def _intero(v):
     return isinstance(v, int) and not isinstance(v, bool)
 
@@ -48,6 +56,7 @@ def carica(percorso=None):
     porta:   percorso della seriale o None (= cercala da sola)
     corse:   {colonna: passi o None} per le colonne 1..6
     inverti: lista ordinata delle colonne con il verso invertito
+    pulsante_gpio, pausa, homing_ogni: vedi VOCI_MUSEO (si possono omettere)
     Le altre voci del file restano nel dizionario cosi' come sono.
     """
     percorso = Path(percorso or PERCORSO)
@@ -98,6 +107,15 @@ def controlla(dati, percorso="config.yaml"):
         raise ErroreConfig(f"{percorso}: inverti deve essere una lista di colonne, es. [2, 5] "
                            "(oppure [] se nessuna)")
     cfg["inverti"] = sorted(set(inverti))
+
+    for voce, (base, minimo, massimo, solo_interi) in VOCI_MUSEO.items():
+        v = dati.get(voce)
+        if v is None:
+            v = base
+        if not (_intero(v) or isinstance(v, float) and not solo_interi) or not minimo <= v <= massimo:
+            raise ErroreConfig(f"{percorso}: {voce} deve essere un numero {'intero ' * solo_interi}"
+                               f"da {minimo} a {massimo}, non {v!r}")
+        cfg[voce] = v
     return cfg
 
 

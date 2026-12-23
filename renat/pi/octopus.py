@@ -32,6 +32,7 @@ attendi()) questa classe manda da sola un PING ogni secondo. Nei propri
 script, invece di time.sleep() usare oct.attendi(secondi).
 """
 
+import errno
 import glob
 import time
 
@@ -105,7 +106,15 @@ class Octopus:
         self._eventi = []            # eventi arrivati e non ancora consegnati
         self._pong_attesi = 0        # PING mandati dal battito
         self._ultimo_invio = 0.0
-        self._ser = serial.Serial(self.porta, 115200, timeout=0.05)
+        self.quando_aspetta = None   # funzione chiamata di continuo durante le attese
+        try:
+            self._ser = serial.Serial(self.porta, 115200, timeout=0.05, exclusive=True)
+        except serial.SerialException as e:
+            if e.errno not in (errno.EAGAIN, errno.EWOULDBLOCK):
+                raise
+            raise OctopusError(
+                "la Octopus e' gia' usata da un altro programma. Se e' il servizio del museo, "
+                "fermalo con: sudo systemctl stop tannhauser") from None
         time.sleep(0.3)
         self._ser.reset_input_buffer()
         self._sincronizza()
@@ -153,6 +162,8 @@ class Octopus:
         raise OctopusError(f"nessuna risposta entro {timeout:.0f} s")
 
     def _battito(self):
+        if self.quando_aspetta:
+            self.quando_aspetta()
         if self.battito and time.monotonic() - self._ultimo_invio > self.battito:
             self._invia("PING")
             self._pong_attesi += 1

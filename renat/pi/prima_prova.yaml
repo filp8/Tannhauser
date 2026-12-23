@@ -1,0 +1,23 @@
+# prima_prova.yaml - venti secondi lenti per provare regia.py sul plastico vero:
+#   python3 regia.py prima_prova.yaml --senza-video --colonne 1
+spettacolo:
+  nome: "Prima prova"
+  video: media/atto1.mp4        # con --senza-video non serve
+
+riposo:
+  immagine: media/attesa.png
+  colonne: [0, 0, 0, 0, 0, 0]
+  luci: {1: 150, 2: 150, 3: 150}
+
+eventi:
+  - t: 1
+    luce: {n: 1, valore: 800, durata: 2}
+
+  - t: 2                        # su al 20 %: 30-40 mm in 8 s
+    colonne: {a: [20, 20, 20, 20, 20, 20], durata: 8}
+
+  - t: 12                       # e di nuovo giu'
+    colonne: {a: [0, 0, 0, 0, 0, 0], durata: 8}
+
+  - t: 12
+    luce: {n: 1, valore: 0, durata: 3}
