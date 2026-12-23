@@ -15,7 +15,7 @@ PI = Path(__file__).resolve().parents[1]
 FINTO = Path(__file__).with_name("finto_mpv.py")
 sys.path.insert(0, str(PI))
 
-from player import ErrorePlayer, Player  # noqa: E402
+from player import ErrorePlayer, Player, scegli_modo  # noqa: E402
 
 
 @pytest.fixture
@@ -200,6 +200,49 @@ def test_opzioni_in_piu(registro):
     argomenti = registro()[0]["argomenti"]
     assert argomenti[-1] == "--vo=null"         # per ultime: vincono sulle altre
     assert "--idle=yes" in argomenti
+
+
+# Lo schermo 4K collegato al Pi il 23/12/2026 (alcune righe)
+MODI_4K = """\
+Available modes for drm-connector=0.HDMI-A-1
+  Mode 0: 3840x2160 (3840x2160@30.00Hz)
+  Mode 2: 2560x1440 (2560x1440@59.95Hz)
+  Mode 3: 1920x1080 (1920x1080@60.00Hz)
+  Mode 4: 1920x1080 (1920x1080@59.94Hz)
+  Mode 5: 1920x1080 (1920x1080@50.00Hz)
+  Mode 15: 1280x720 (1280x720@50.00Hz)
+Cannot retrieve DRM resources: Operation not supported
+"""
+
+
+@pytest.mark.parametrize("modi, atteso", [
+    (MODI_4K, "1920x1080@50.00"),
+    (MODI_4K.replace("1920x1080@50.00Hz", "1920x1080@25.00Hz"), "1920x1080@60.00"),
+    ("  Mode 0: 1920x1080 (1920x1080@59.94Hz)\n", "1920x1080@59.94"),
+    ("  Mode 0: 1280x800 (1280x800@59.91Hz)\n", None),
+    ("Cannot retrieve DRM resources: Operation not supported\n", None),
+])
+def test_sceglie_il_full_hd_a_50_hz(modi, atteso):
+    assert scegli_modo(modi) == atteso
+
+
+def test_uno_schermo_4k_si_usa_in_full_hd(registro, monkeypatch):
+    monkeypatch.setenv("FINTO_MPV_MODI", MODI_4K)
+    with Player(programma=str(FINTO)):
+        pass
+    assert "--drm-mode=1920x1080@50.00" in registro()[0]["argomenti"]
+
+
+def test_un_immagine_sola_non_resta_in_coda(player, registro):
+    """Con la coda di base (3) mpv non mostra un'immagine che ne sostituisce un'altra: aspetta
+    altri fotogrammi, che non arrivano. Visto sul Pi il 23/12/2026, schermata di manutenzione."""
+    player.attesa(None)
+    assert "--swapchain-depth=1" in registro()[0]["argomenti"]
+
+
+def test_senza_full_hd_decide_mpv(player, registro):
+    player.attesa(None)
+    assert not any(a.startswith("--drm-mode") for a in registro()[0]["argomenti"])
 
 
 def test_leggere_il_tempo_e_veloce(player, video):

@@ -32,6 +32,8 @@ def prova(player, video, immagine=None, secondi=None, pausa=3.0):
     partenza = time.monotonic() - t0
     print(f"Video partito in {partenza:.2f} s, durata {durata or 0:.1f} s, "
           f"decodifica {player.proprieta('hwdec-current') or 'software'}")
+    print(f"Schermo: {player.proprieta('osd-width')}x{player.proprieta('osd-height')}, "
+          f"{player.proprieta('display-fps') or 0:.0f} Hz")
 
     ultimo = primo = player.tempo() or 0.0
     orologio = time.monotonic()

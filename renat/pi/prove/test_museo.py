@@ -250,6 +250,21 @@ def test_all_accensione_aspetta_la_octopus(gira, finti):
     assert finti.diario.count("dormi 1") == 3 and finti.diario.index("immagine") < finti.diario.index("dormi 1")
 
 
+def test_octopus_appena_riattaccata_che_non_risponde_subito(gira, finti):
+    """Successo il 23/12/2026: porta aperta 0,7 s dopo il riattacco, nessuna risposta, poi tutto bene."""
+    finti.guasti["apri octopus"] = [OctopusError("nessuna risposta entro 2 s"),
+                                    PermissionError(13, "Permission denied")]
+    m = gira(0)
+    assert m.storia == ["PREPARAZIONE", "ATTESA"]
+    assert finti.diario.count("apri octopus") == 3
+
+
+def test_octopus_che_non_risponde_mai(gira, finti):
+    finti.guasti["apri octopus"] = [OctopusError("nessuna risposta entro 2 s")] * 3
+    m = gira(0)
+    assert m.storia == ["PREPARAZIONE", "ERRORE", "PREPARAZIONE", "ATTESA"]
+
+
 def test_octopus_che_non_arriva_all_accensione(gira, finti):
     finti.cavo = [False] * 60 + [True]
     m = gira(0)

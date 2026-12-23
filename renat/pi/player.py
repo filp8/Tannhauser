@@ -12,7 +12,9 @@
 mpv resta acceso per tutto il tempo: tra immagine e video non si torna mai al
 terminale. Si comanda con messaggi JSON su un canale privato (ipc.rst nel
 manuale di mpv); se questo programma muore il canale si chiude e mpv esce da
-solo. Le impostazioni dello schermo restano in ~/.config/mpv/mpv.conf.
+solo. Lo schermo si usa in Full HD a 50 Hz, se lo permette: i video sono a 25
+fotogrammi al secondo, e in 4K il Pi non ce la fa. Il resto delle impostazioni
+video e' in ~/.config/mpv/mpv.conf.
 
 Ogni problema (file che manca, mpv chiuso o bloccato) diventa ErrorePlayer:
 dopo un mpv chiuso o bloccato serve un nuovo Player.
@@ -20,6 +22,7 @@ dopo un mpv chiuso o bloccato serve un nuovo Player.
 
 import json
 import os
+import re
 import select
 import socket
 import subprocess
@@ -32,6 +35,7 @@ OPZIONI = (
     "--fullscreen=yes",
     "--keep-open=no",                   # a fine video deve arrivare "end-file"
     "--image-display-duration=inf",
+    "--swapchain-depth=1",              # se no un'immagine dopo un'altra resta in coda e non si vede
     "--resume-playback=no",             # sempre dall'inizio
     "--osc=no",
     "--osd-level=0",
@@ -41,6 +45,29 @@ OPZIONI = (
     "--msg-level=all=warn",             # solo avvisi ed errori, nel terminale o nel journal
 )
 TEMPO_APERTURA = 10.0                   # s al massimo per avviare mpv o aprire un file
+
+
+HZ_PREFERITI = ("50.00", "60.00")       # poi qualunque altro in Full HD
+
+
+def scegli_modo(testo):
+    """Il modo Full HD migliore in quello che stampa mpv --drm-mode=help, None se non c'e'."""
+    hz = re.findall(r"\(1920x1080@([\d.]+)Hz\)", testo)
+    for voluto in (*HZ_PREFERITI, *hz):
+        if voluto in hz:
+            return f"1920x1080@{voluto}"
+    return None
+
+
+def _modo_schermo(programma):
+    """Le opzioni per usare lo schermo in Full HD; vuote se non si puo' o non si sa."""
+    try:
+        testo = subprocess.run([programma, "--no-config", "--drm-mode=help"], capture_output=True,
+                               text=True, stdin=subprocess.DEVNULL, timeout=TEMPO_APERTURA).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    modo = scegli_modo(testo)
+    return [f"--drm-mode={modo}"] if modo else []
 
 
 class ErrorePlayer(Exception):
@@ -55,10 +82,11 @@ class Player:
         self._resto = b""
         self._eventi = deque()          # arrivati mentre si aspettava una risposta
         self._video = None              # nome del video in riproduzione
+        schermo = _modo_schermo(programma)
         self._presa, sua = socket.socketpair()
         try:
             self._processo = subprocess.Popen(
-                [programma, *OPZIONI, f"--input-ipc-client=fd://{sua.fileno()}", *opzioni],
+                [programma, *OPZIONI, *schermo, f"--input-ipc-client=fd://{sua.fileno()}", *opzioni],
                 pass_fds=(sua.fileno(),), stdin=subprocess.DEVNULL)
         except OSError as e:
             self._presa.close()

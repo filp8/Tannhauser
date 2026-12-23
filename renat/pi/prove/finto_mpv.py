@@ -12,7 +12,8 @@ Il contenuto dei "video" di prova dice cosa succede:
 "crash=2", "blocco=2" e "si-rovina=2" lo fanno dopo 2 secondi. Un .png resta sullo schermo finche' non arriva altro. I comandi ricevuti
 finiscono nel file indicato da FINTO_MPV_LOG. Con FINTO_MPV_SCALA=4 il video
 scorre 4 volte piu' veloce, come il simulatore della Octopus con --scala 4;
-con FINTO_MPV_AVVIO=0.5 ci mette mezzo secondo a partire.
+con FINTO_MPV_AVVIO=0.5 ci mette mezzo secondo a partire. A --drm-mode=help
+risponde con il testo di FINTO_MPV_MODI.
 """
 
 import json
@@ -117,6 +118,9 @@ class FintoMpv:
 
 
 if __name__ == "__main__":
+    if "--drm-mode=help" in sys.argv:
+        print(os.environ.get("FINTO_MPV_MODI", "Cannot retrieve DRM resources: Operation not supported"))
+        sys.exit()
     canale = next(a for a in sys.argv if a.startswith("--input-ipc-client=fd://"))
     time.sleep(float(os.environ.get("FINTO_MPV_AVVIO", 0)))
     FintoMpv(int(canale.rsplit("/", 1)[1])).gira()

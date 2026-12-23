@@ -1,0 +1,41 @@
+# prova_museo.yaml - un minuto di prova completa: video, sei colonne, luci e pulsante.
+#   python3 museo.py prova_museo.yaml
+# Il video e' quello di prova gia' sul Pi, nella cartella sopra ~/pi.
+spettacolo:
+  nome: "Prova completa"
+  video: ../test_audio_sync.mp4     # 60 s
+
+riposo:
+  immagine: media/attesa.png
+  colonne: [0, 0, 0, 0, 0, 0]
+  luci: {1: 150, 2: 150, 3: 150}
+
+eventi:
+  - t: 0                            # buio, poi una luce alla volta
+    luce: {n: 1, valore: 0, durata: 1}
+  - t: 0
+    luce: {n: 2, valore: 0, durata: 1}
+  - t: 0
+    luce: {n: 3, valore: 0, durata: 1}
+  - t: 2
+    luce: {n: 1, valore: 1000, durata: 3}
+  - t: 6
+    luce: {n: 2, valore: 1000, durata: 3}
+  - t: 10
+    luce: {n: 3, valore: 1000, durata: 3}
+
+  - t: 4                            # tutte insieme
+    colonne: {a: [40, 40, 40, 40, 40, 40], durata: 11}
+  - t: 17                           # alternate
+    colonne: {a: [10, 60, 10, 60, 10, 60], durata: 10}
+  - t: 29                           # scala
+    colonne: {a: [10, 20, 30, 40, 50, 60], durata: 10}
+  - t: 41
+    colonne: {a: [0, 0, 0, 0, 0, 0], durata: 14}
+
+  - t: 45
+    luce: {n: 1, valore: 200, durata: 8}
+  - t: 45
+    luce: {n: 2, valore: 200, durata: 8}
+  - t: 45
+    luce: {n: 3, valore: 200, durata: 8}

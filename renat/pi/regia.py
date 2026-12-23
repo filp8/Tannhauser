@@ -143,6 +143,9 @@ def _tutte(colonne):
 def prepara(oct, colonne=None):
     """Homing, anche se a motori spenti un carrello si e' spostato sul finecorsa."""
     colonne = _tutte(colonne)
+    # A motori spenti un carrello si puo' spostare a mano, ma la Octopus lo crede ancora al suo posto
+    stato = oct.status()
+    incerte = [c for c in colonne if stato["homed"][c - 1] and not stato["en"][c - 1]]
     oct.velocita(VEL_STACCO, timeline.ACC, colonne)
     # Da solo HOME si stacca di 0,5 mm: se il carrello e' piu' avanti va in errore
     for _ in range(4):
@@ -156,7 +159,13 @@ def prepara(oct, colonne=None):
     if premuti:
         raise ErroreRegia(f"colonna {', '.join(map(str, premuti))}: il finecorsa MIN resta premuto anche "
                           "dopo aver allontanato il carrello di 4 mm. Filo staccato o finecorsa bloccato?")
-    oct.home(colonne)
+    try:
+        oct.home(colonne)
+    except ErroreColonna as e:
+        if e.colonna not in incerte or "MIN non trovato" not in e.evento["testo"]:
+            raise
+        oct.stop(colonne)
+        oct.home(colonne)               # ora cerca il MIN su tutta la corsa
 
 
 def _min_premuti(oct, colonne):

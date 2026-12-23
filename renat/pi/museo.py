@@ -41,6 +41,7 @@ from pulsante import ErrorePulsante, Pulsante, Tastiera
 
 GIRO = 0.05                 # s tra due letture del pulsante
 CONTROLLO = 5.0             # s tra due controlli della Octopus in attesa
+COLLEGAMENTI = 3            # tentativi di aprire la Octopus prima di dichiarare un guasto
 RIPROVA = 5                 # s prima di ogni recupero
 TENTATIVI = 3               # recuperi di fila, poi serve una persona
 ATTESA_AVVIO = 30           # s all'accensione, se il Pi parte prima della Octopus
@@ -126,11 +127,22 @@ class Museo:
                 dormi(1)
             else:
                 raise OctopusError("Octopus non trovata: e' collegata e accesa?")
-            self.oct = self._apri_octopus()
+            self.oct = self._collega()
             self.oct.quando_aspetta = servizio.battito
         self._homing()
         self._uptime = 0
         regia.mostra_attesa(self.player, self.spettacolo)
+
+    def _collega(self):
+        """Appena riattaccata, la Octopus a volte non risponde al primo colpo: non e' un guasto."""
+        for restano in reversed(range(COLLEGAMENTI)):
+            try:
+                return self._apri_octopus()
+            except (OctopusError, *regia.COLLEGAMENTO_PERSO) as e:
+                if restano == 0:
+                    raise
+                log.info("la Octopus non risponde ancora (%s): riprovo", e)
+                dormi(2)
 
     def _homing(self):
         regia.prepara(self.oct)

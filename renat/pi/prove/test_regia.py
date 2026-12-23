@@ -228,6 +228,30 @@ def test_carrello_affondato_nel_finecorsa(scheda):
         assert urti(oct) == 0
 
 
+def test_carrello_spostato_a_mano_a_motori_spenti(scheda):
+    """La Octopus crede ancora di sapere dov'e' e cerca il MIN solo li' vicino. Successo alla
+    colonna 6 il 23/12/2026."""
+    with apri(scheda(SCALA)) as oct:
+        regia.prepara(oct)
+        oct.abilita(False)
+        oct._invia("#SIM sposta 6 12000")
+        regia.prepara(oct)
+        stato = oct.status()
+        assert stato["homed"] == [1] * 6 and stato["pos"] == [0] * 6
+        assert urti(oct) == 0
+
+
+def test_min_che_non_scatta_resta_un_errore(scheda):
+    """A motori accesi nessuno sposta i carrelli: se il MIN non c'e' piu' e' un guasto vero."""
+    octopus = scheda(SCALA)
+    with apri(octopus) as oct:
+        regia.prepara(oct)
+        oct._invia("#SIM forza 2 min 0")
+        with pytest.raises(ErroreColonna, match="colonna 2.*MIN non trovato"):
+            regia.prepara(oct)
+    assert [r for _, r in octopus.righe()].count("HOME 1,2,3,4,5,6") == 2
+
+
 def test_filo_del_finecorsa_staccato(scheda):
     octopus = scheda(SCALA, opzioni={2: ":nm"})
     with apri(octopus) as oct:
