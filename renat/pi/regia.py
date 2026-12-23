@@ -12,7 +12,7 @@ riposo. Colonne e luci seguono il tempo letto da mpv, non l'orologio del Pi:
 se il video rallenta, rallentano anche loro.
 
 Ctrl+C ferma tutte le colonne. Dopo Ctrl+C o un errore i motori restano
-alimentati, cosi' i carrelli non scendono da soli.
+alimentati, cosi' i carrelli non si spostano da soli.
 """
 
 import argparse
@@ -30,7 +30,7 @@ from timeline import Luce, Movimento
 
 GIRO = 0.02                 # s tra una lettura del tempo e l'altra
 VEL_RIPOSO = 4000           # passi/s (10 mm/s) per tornare a riposo
-VEL_SOLLEVA = 800           # passi/s per staccare un carrello dal finecorsa
+VEL_STACCO = 800            # passi/s per staccare un carrello dal finecorsa
 LUCI_RIPOSO = 2.0           # s di dissolvenza verso le luci di riposo
 TIMEOUT_MPV = 2.0           # s: meno dei 5 di silenzio dopo cui la Octopus ferma le colonne
 
@@ -54,7 +54,8 @@ class Scaletta:
     def __init__(self, oct, spettacolo, colonne=None, annuncia=None):
         """colonne: muove solo queste. annuncia(t, testo): chiamata a ogni comando."""
         self.oct = oct
-        self.in_moto = set()
+        self.in_moto = {}               # {colonna: secondo in cui deve arrivare}
+        self.arrivi = []                # s di ritardo di ogni arrivo (negativo = in anticipo)
         self.ritardo_massimo = 0.0      # s, tra il tempo dell'evento e il suo comando
         self.attese = []                # [(riga del file, colonna, s)] partite dopo perche' in moto
         self._annuncia = annuncia or (lambda t, testo: None)
@@ -68,7 +69,10 @@ class Scaletta:
         for evento in self.oct.eventi():
             if evento["tipo"] in ("ERR", "STOP"):
                 raise ErroreColonna(evento)
-            self.in_moto.discard(evento.get("c"))
+            c = evento.get("c")
+            if c in self.in_moto:
+                self.arrivi.append(t - self.in_moto.pop(c))
+                self._annuncia(t, f"colonna {c} arrivata ({self.arrivi[-1]:+.2f} s)")
         while self._eventi and self._eventi[0].t <= t:
             e = self._eventi.popleft()
             self.ritardo_massimo = max(self.ritardo_massimo, t - e.t)
@@ -90,7 +94,7 @@ class Scaletta:
         minima = timeline.durata_minima(distanza) + timeline.MARGINE
         self.oct.goto(m.colonna, m.passi, durata=max(m.t + m.durata - t, minima), attendi=False)
         self._posizione[m.colonna] = m.passi
-        self.in_moto.add(m.colonna)
+        self.in_moto[m.colonna] = m.t + m.durata
         self._annuncia(t, f"colonna {m.colonna} -> {m.percento:g} %")
 
     def aspetta(self):
@@ -137,10 +141,10 @@ def _tutte(colonne):
 
 
 def prepara(oct, colonne=None):
-    """Homing, anche se un carrello e' sceso sul finecorsa a motori spenti."""
+    """Homing, anche se a motori spenti un carrello si e' spostato sul finecorsa."""
     colonne = _tutte(colonne)
-    oct.velocita(VEL_SOLLEVA, timeline.ACC, colonne)
-    # Da solo HOME si stacca di 0,5 mm: se il carrello e' piu' giu' va in errore
+    oct.velocita(VEL_STACCO, timeline.ACC, colonne)
+    # Da solo HOME si stacca di 0,5 mm: se il carrello e' piu' avanti va in errore
     for _ in range(4):
         premuti = _min_premuti(oct, colonne)
         if not premuti:
@@ -151,7 +155,7 @@ def prepara(oct, colonne=None):
     premuti = _min_premuti(oct, colonne)
     if premuti:
         raise ErroreRegia(f"colonna {', '.join(map(str, premuti))}: il finecorsa MIN resta premuto anche "
-                          "dopo aver sollevato il carrello di 4 mm. Filo staccato o finecorsa bloccato?")
+                          "dopo aver allontanato il carrello di 4 mm. Filo staccato o finecorsa bloccato?")
     oct.home(colonne)
 
 
@@ -269,6 +273,9 @@ def _esegui(oct, s, args):
                 raise
         print(f"Spettacolo finito, tutto a riposo. Comandi: ritardo massimo "
               f"{scaletta.ritardo_massimo * 1000:.0f} ms")
+        if scaletta.arrivi:
+            print(f"Arrivi delle colonne: da {min(scaletta.arrivi):+.2f} a {max(scaletta.arrivi):+.2f} s "
+                  "rispetto al file")
         for riga, colonna, secondi in scaletta.attese:
             print(f"  riga {riga}: la colonna {colonna} e' partita {secondi:.2f} s dopo, "
                   "era ancora in moto. Lascia piu' tempo tra i due movimenti")
@@ -294,7 +301,7 @@ def _chiudi(oct, s, colonne, finito_bene):
         if finito_bene and not any(s.riposo_colonne[c] for c in colonne):
             oct.abilita(False, colonne)
         else:
-            print("I motori restano alimentati e tengono su i carrelli: "
+            print("I motori restano alimentati e tengono fermi i carrelli: "
                   "rilancia lo script, oppure spegni i 24 V.")
     except (OctopusError, *COLLEGAMENTO_PERSO) as e:
         print(f"Non sono riuscito a fermare tutto ({e}): stacca i 24 V.")

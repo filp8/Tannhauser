@@ -128,6 +128,19 @@ def test_ritardo_massimo():
     assert s.ritardo_massimo == pytest.approx(0.05)
 
 
+def test_misura_anticipo_e_ritardo_degli_arrivi():
+    detto = []
+    oct, s = scaletta(Movimento(0, 1, 10, 5880, 10, 1), Movimento(0, 2, 10, 5840, 10, 2),
+                      annuncia=lambda t, testo: detto.append(testo))
+    s.passo(0)
+    oct.finito(1)
+    s.passo(9.9)
+    oct.finito(2)
+    s.passo(10.3)
+    assert s.arrivi == [pytest.approx(-0.1), pytest.approx(0.3)]
+    assert detto[-2:] == ["colonna 1 arrivata (-0.10 s)", "colonna 2 arrivata (+0.30 s)"]
+
+
 # -- senza video ------------------------------------------------------------------
 
 def test_orologio_al_posto_del_video():
@@ -287,6 +300,7 @@ def test_da_terminale(lancia):
     codice, testo, octopus = lancia()
     assert codice == 0, testo
     assert "Spettacolo finito" in testo and re.search(r"ritardo massimo .* ms", testo)
+    assert re.search(r"Arrivi delle colonne: da [+-]\d\.\d\d a [+-]\d\.\d\d s", testo), testo
     comandi = [r for _, r in octopus.righe()]
     assert not any(r.startswith("EN") for r in comandi)     # la colonna 3 riposa in alto: resta tenuta
 

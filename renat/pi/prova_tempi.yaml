@@ -1,0 +1,23 @@
+# prova_tempi.yaml - gli stessi movimenti di prova_insieme.py, a circa 10 mm/s,
+# per controllare che le colonne arrivino all'ora scritta nel file:
+#   python3 regia.py prova_tempi.yaml --senza-video
+spettacolo:
+  nome: "Prova dei tempi"
+  video: media/atto1.mp4        # con --senza-video non serve
+
+riposo:
+  immagine: media/attesa.png
+  colonne: [0, 0, 0, 0, 0, 0]
+  luci: {1: 150, 2: 150, 3: 150}
+
+eventi:
+  - t: 1
+    colonne: {a: [90, 90, 90, 90, 90, 90], durata: 19}
+  - t: 21
+    colonne: {a: [20, 80, 20, 80, 20, 80], durata: 15}
+  - t: 37
+    colonne: {a: [80, 20, 80, 20, 80, 20], durata: 13}
+  - t: 51
+    colonne: {a: [15, 30, 45, 60, 75, 90], durata: 15}
+  - t: 67
+    colonne: {a: [0, 0, 0, 0, 0, 0], durata: 19}

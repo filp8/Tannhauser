@@ -244,7 +244,7 @@ class Octopus:
             riga = self._leggi_riga(scadenza)
             if riga is not None and self.log:
                 print("   (riga ignorata)", riga)
-            if riga is None and time.monotonic() >= scadenza:
+            if riga is None and time.monotonic() >= scadenza and not self._ser.in_waiting:
                 return
 
     def eventi(self):
