@@ -110,21 +110,34 @@ def test_systemd_accetta_il_file(mostra, tmp_path):
     assert r.returncode == 0 and not nostri, r.stderr
 
 
+# Quella del Pi del museo, senza a capo finale
+CMDLINE = ("console=serial0,115200 console=tty1 root=PARTUUID=7f9cf06e-02 rootfstype=ext4 fsck.repair=yes "
+           "rootwait ds=nocloud;i=rpi-imager-1793240683249 cfg80211.ieee80211_regdom=IT")
+SILENZIOSA = (CMDLINE.replace("console=tty1", "console=tty3")
+              + " quiet loglevel=3 vt.global_cursor_default=0 logo.nologo\n")
+
+
 @pytest.fixture
 def installa(tmp_path):
     """Lo script con sudo, gpiozero e lgpio finti: niente tocca il sistema."""
     finti = tmp_path / "finti"
     finti.mkdir()
     (finti / "sudo").write_text('#!/bin/bash\necho "$@" >> "$FINTI/comandi"\n'
-                                'if [[ "$1" == tee ]]; then cat > "$FINTI/$(basename "$2")"; fi\n')
+                                'case "$1" in\n'
+                                '  tee) cat > "$FINTI/$(basename "$2")" ;;\n'
+                                '  cp|mv) [[ "$*" == *"$FINTI"* ]] && "$@" ;;\n'
+                                'esac\nexit 0\n')
     (finti / "sudo").chmod(0o755)
     (finti / "gpiozero.py").touch()
     (finti / "lgpio.py").touch()
 
-    def _installa(*argomenti, **ambiente):
+    (finti / "cmdline.txt").write_text(CMDLINE)
+
+    def _installa(*argomenti, risposta="n", **ambiente):
         r = subprocess.run(["bash", str(PI / "installa_servizio.sh"), *argomenti],
-                           capture_output=True, text=True,
+                           capture_output=True, text=True, input=risposta + "\n",
                            env={"PATH": f"{finti}:/usr/bin:/bin", "FINTI": str(finti),
+                                "CMDLINE": str(finti / "cmdline.txt"),
                                 "PYTHONPATH": str(finti), **ambiente})
         comandi = finti / "comandi"
         return r, comandi.read_text().splitlines() if comandi.exists() else [], finti
@@ -158,3 +171,37 @@ def test_togliere_il_servizio(installa):
     assert r.returncode == 0
     assert comandi[0] == "systemctl disable --now tannhauser"
     assert comandi[1].startswith("rm -f /etc/systemd/system/tannhauser.service ")
+
+
+def test_nasconde_il_testo_di_avvio(installa):
+    r, _, finti = installa("prima_prova.yaml", "--senza-video", risposta="s")
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert (finti / "cmdline.txt").read_text() == SILENZIOSA
+    assert (finti / "cmdline.txt.prima_del_museo").read_text() == CMDLINE
+
+
+def test_installare_due_volte_non_cambia_niente(installa):
+    installa("prima_prova.yaml", "--senza-video", risposta="s")
+    r, _, finti = installa("prima_prova.yaml", "--senza-video", risposta="s")
+    assert r.returncode == 0 and (finti / "cmdline.txt").read_text() == SILENZIOSA
+    assert (finti / "cmdline.txt.prima_del_museo").read_text() == CMDLINE
+
+
+def test_senza_conferma_il_testo_di_avvio_resta(installa):
+    r, _, finti = installa("prima_prova.yaml", "--senza-video")
+    assert r.returncode == 0 and (finti / "cmdline.txt").read_text() == CMDLINE
+
+
+@pytest.mark.parametrize("strana", ["", "riga uno\nriga due\n", "console=tty1 quiet\n"])
+def test_un_file_di_avvio_strano_non_si_tocca(installa, tmp_path, strana):
+    (tmp_path / "finti" / "cmdline.txt").write_text(strana)
+    r, _, finti = installa("prima_prova.yaml", "--senza-video", risposta="s")
+    assert r.returncode == 0 and "non lo tocco" in r.stdout
+    assert (finti / "cmdline.txt").read_text() == strana
+
+
+def test_togliere_rimette_il_testo_di_avvio(installa):
+    installa("prima_prova.yaml", "--senza-video", risposta="s")
+    _, _, finti = installa("--togli")
+    assert (finti / "cmdline.txt").read_text() == CMDLINE
+    assert not (finti / "cmdline.txt.prima_del_museo").exists()

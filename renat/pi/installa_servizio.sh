@@ -9,6 +9,8 @@
 # Scrive due file:
 #   /etc/systemd/system/tannhauser.service        il servizio
 #   /etc/systemd/system.conf.d/tannhauser.conf    riavvia il Pi se si blocca del tutto
+# e, se si risponde di si', nasconde il testo di avvio del Pi: cambia
+# /boot/firmware/cmdline.txt e tiene l'originale in cmdline.txt.prima_del_museo
 #
 # Il servizio parte al prossimo avvio: qui non si muove niente.
 
@@ -17,6 +19,8 @@ set -euo pipefail
 CARTELLA="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVIZIO=/etc/systemd/system/tannhauser.service
 BLOCCO=/etc/systemd/system.conf.d/tannhauser.conf
+CMDLINE="${CMDLINE:-/boot/firmware/cmdline.txt}"
+ORIGINALE="$CMDLINE.prima_del_museo"
 
 file_del_servizio() {
     local gruppi="" g
@@ -56,6 +60,44 @@ WantedBy=multi-user.target
 EOF
 }
 
+# cmdline.txt e' una riga sola e il Pi non si avvia se e' sbagliata: la si cambia
+# solo se e' come la aspettiamo, e sempre tenendo l'originale.
+nascondi_testo_di_avvio() {
+    local riga nuova parola
+    [[ -f "$CMDLINE" ]] || return 0
+    riga="$(tr -d '\r' < "$CMDLINE")"
+    if [[ "$riga" == *$'\n'* || "$riga" != *"root="* || "$riga" != *"console=tty"* ]]; then
+        echo "$CMDLINE non e' come mi aspettavo: non lo tocco, il testo di avvio resta visibile."
+        return 0
+    fi
+    nuova="${riga/console=tty1/console=tty3}"
+    for parola in quiet loglevel=3 vt.global_cursor_default=0 logo.nologo; do
+        [[ " $nuova " == *" $parola "* ]] || nuova="$nuova $parola"
+    done
+    if [[ "$nuova" == "$riga" ]]; then
+        echo "Il testo di avvio e' gia' nascosto."
+        return 0
+    fi
+    echo
+    echo "Nascondo il testo che il Pi scrive sullo schermo mentre si avvia?"
+    echo "Cambia $CMDLINE (l'originale resta in $(basename "$ORIGINALE"))."
+    local risposta=n
+    read -r -p "[s/N] " risposta || true
+    if [[ "$risposta" != [sS]* ]]; then
+        echo "Lo lascio visibile."
+        return 0
+    fi
+    [[ -f "$ORIGINALE" ]] || sudo cp "$CMDLINE" "$ORIGINALE"
+    printf '%s\n' "$nuova" | sudo tee "$CMDLINE.nuovo" >/dev/null
+    if [[ "$(cat "$CMDLINE.nuovo")" != "$nuova" ]]; then
+        echo "Scrittura non riuscita: $CMDLINE e' rimasto com'era."
+        return 0
+    fi
+    sudo mv "$CMDLINE.nuovo" "$CMDLINE"
+    sync
+    echo "Fatto: dal prossimo avvio lo schermo resta nero finche' non parte il plastico."
+}
+
 if [[ "${1:-}" == "--mostra" ]]; then
     shift
     file_del_servizio "$@"
@@ -70,6 +112,7 @@ fi
 if [[ "${1:-}" == "--togli" ]]; then
     sudo systemctl disable --now tannhauser || true
     sudo rm -f "$SERVIZIO" "$BLOCCO"
+    if [[ -f "$ORIGINALE" ]]; then sudo mv "$ORIGINALE" "$CMDLINE"; fi
     sudo systemctl daemon-reload
     echo "Tolto. Dal prossimo avvio torna la richiesta di login sullo schermo."
     exit 0
@@ -113,6 +156,7 @@ printf '# Plastico Tannhauser: se il Pi si blocca del tutto si riavvia da solo\n
     sudo tee "$BLOCCO" >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable tannhauser
+nascondi_testo_di_avvio
 
 echo
 echo "Fatto: dal prossimo avvio il plastico parte da solo."
