@@ -20,6 +20,10 @@ CARTELLA="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SERVIZIO=/etc/systemd/system/tannhauser.service
 BLOCCO=/etc/systemd/system.conf.d/tannhauser.conf
 CMDLINE="${CMDLINE:-/boot/firmware/cmdline.txt}"
+# I log vanno nella loro parte della microSD, se c'e' (prepara_scheda.sh)
+if [[ -z "${CARTELLA_LOG:-}" ]]; then
+    if mountpoint -q /var/log/museo 2>/dev/null; then CARTELLA_LOG=/var/log/museo; else CARTELLA_LOG="$CARTELLA/log"; fi
+fi
 ORIGINALE="$CMDLINE.prima_del_museo"
 
 file_del_servizio() {
@@ -32,7 +36,7 @@ file_del_servizio() {
 Description=Plastico Tannhauser
 # Lo schermo e' del plastico: niente richiesta di login
 Conflicts=getty@tty1.service
-After=getty@tty1.service
+After=getty@tty1.service spettacolo.mount var-log-museo.mount
 # Dopo 4 uscite impreviste in 10 minuti smette di riprovare
 StartLimitIntervalSec=600
 StartLimitBurst=4
@@ -42,7 +46,7 @@ Type=notify
 User=$(id -un)
 SupplementaryGroups=${gruppi# }
 WorkingDirectory=$CARTELLA
-ExecStart=/usr/bin/python3 -B $CARTELLA/museo.py --log $CARTELLA/log${*:+ $*}
+ExecStart=/usr/bin/python3 -B $CARTELLA/museo.py --log $CARTELLA_LOG${*:+ $*}
 Restart=always
 RestartSec=5
 # Se il programma tace per 60 s si e' bloccato: riavvio
@@ -164,5 +168,5 @@ echo "ATTENZIONE: all'accensione tutte le colonne fanno l'homing, senza chiedere
 echo "  Avviarlo adesso:      sudo systemctl start tannhauser"
 echo "  Fermarlo:             sudo systemctl stop tannhauser"
 echo "  Vedere cosa fa:       systemctl status tannhauser"
-echo "  Leggere il log:       tail -f $CARTELLA/log/museo.log"
+echo "  Leggere il log:       tail -f $CARTELLA_LOG/museo.log"
 echo "  Togliere l'avvio:     $CARTELLA/installa_servizio.sh --togli"
